@@ -454,6 +454,21 @@ const cancelSale = async (req, res) => {
       return res.status(400).json({ message: 'Sale is already cancelled' });
     }
 
+    if (Number(sale.refundedAmount || 0) > 0) {
+      return res.status(400).json({
+        message: 'Bills with partial returns cannot be cancelled; use Return Items for remaining units',
+      });
+    }
+
+    const hasCompletedLabTest = (sale.items || []).some(
+      (item) => (item.itemType === 'service' || item.medicineId?.itemType === 'service') && item.testStatus === 'completed'
+    );
+    if (hasCompletedLabTest) {
+      return res.status(400).json({
+        message: 'Cannot cancel a bill after a lab test report is marked Report Ready',
+      });
+    }
+
     // Restore remaining (non-returned) inventory for stocked medicines
     for (const item of sale.items) {
       if (item.itemType === 'service') continue;
@@ -520,6 +535,11 @@ const returnSaleItems = async (req, res) => {
       );
       if (!saleItem) {
         return res.status(400).json({ message: 'Returned item does not belong to this sale' });
+      }
+      if (saleItem.itemType === 'service' && saleItem.testStatus === 'completed') {
+        return res.status(400).json({
+          message: `Cannot return "${saleItem.medicineName}" after its lab report is marked Report Ready`,
+        });
       }
       const remaining = Number(saleItem.quantity || 0) - Number(saleItem.returnedQuantity || 0);
       if (qty > remaining) {

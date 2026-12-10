@@ -237,6 +237,22 @@ export default function Sales() {
         setEmailInput(sale.customerEmail || sale.customerId?.email || '')
     }
 
+    const isItemLockedForReturn = (item) =>
+        (item.itemType === 'service' || item.medicineId?.itemType === 'service') && item.testStatus === 'completed'
+
+    const hasRemainingReturnable = (sale) =>
+        (sale?.items || []).some(
+            (it) =>
+                Math.max(0, Number(it.quantity || 0) - Number(it.returnedQuantity || 0)) > 0 &&
+                !isItemLockedForReturn(it)
+        )
+
+    const canCancelSale = (sale) =>
+        isAdmin &&
+        sale?.status === 'completed' &&
+        Number(sale?.refundedAmount || 0) === 0 &&
+        !(sale?.items || []).some(isItemLockedForReturn)
+
     const openReturnModal = (sale) => {
         const initialQty = {}
         ;(sale.items || []).forEach((it) => {
@@ -621,7 +637,7 @@ export default function Sales() {
                                                     >
                                                         WhatsApp
                                                     </button>
-                                                    {isAdmin && sale.status === 'completed' && (
+                                                    {canCancelSale(sale) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleCancelSale(sale)}
@@ -914,14 +930,16 @@ export default function Sales() {
                             </button>
                             {selectedSale.status === 'completed' && (
                                 <>
-                                    <button
-                                        type="button"
-                                        onClick={() => openReturnModal(selectedSale)}
-                                        className="btn-warning text-xs px-3 py-1.5 whitespace-nowrap"
-                                    >
-                                        Return Items
-                                    </button>
-                                    {isAdmin && (
+                                    {hasRemainingReturnable(selectedSale) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => openReturnModal(selectedSale)}
+                                            className="btn-warning text-xs px-3 py-1.5 whitespace-nowrap"
+                                        >
+                                            Return Items
+                                        </button>
+                                    )}
+                                    {canCancelSale(selectedSale) && (
                                         <button
                                             type="button"
                                             onClick={() => handleCancelSale(selectedSale)}
@@ -983,15 +1001,24 @@ export default function Sales() {
                                         const remaining = Math.max(0, Number(it.quantity || 0) - Number(it.returnedQuantity || 0))
                                         return (
                                             <tr key={idx} className="border-t border-slate-100">
-                                                <td className="py-2 px-3 font-medium text-slate-800">{it.medicineName}</td>
+                                                <td className="py-2 px-3 font-medium text-slate-800">
+                                                    {it.medicineName}
+                                                    {isItemLockedForReturn(it) && (
+                                                        <span className="ml-1.5 badge badge-success text-[10px]">
+                                                            Report Ready
+                                                        </span>
+                                                    )}
+                                                </td>
                                                 <td className="py-2 px-3 text-right font-mono">{it.quantity}</td>
-                                                <td className="py-2 px-3 text-right font-mono text-teal-700">{remaining}</td>
+                                                <td className="py-2 px-3 text-right font-mono text-teal-700">
+                                                    {isItemLockedForReturn(it) ? 0 : remaining}
+                                                </td>
                                                 <td className="py-2 px-3 text-right">
                                                     <input
                                                         type="number"
                                                         min="0"
-                                                        max={remaining}
-                                                        disabled={remaining === 0}
+                                                        max={isItemLockedForReturn(it) ? 0 : remaining}
+                                                        disabled={remaining === 0 || isItemLockedForReturn(it)}
                                                         value={returnQuantities[medId] ?? 0}
                                                         onChange={(e) => {
                                                             const next = Math.min(remaining, Math.max(0, Number(e.target.value || 0)))
