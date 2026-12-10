@@ -49,6 +49,8 @@ export default function POSBilling() {
     const [pagination, setPagination] = useState({ total: 0, totalPages: 1 })
     const [todayStats, setTodayStats] = useState({ totalRevenue: 0, totalSales: 0 })
     const [fefoSort, setFefoSort] = useState(true)
+    const [itemTypeFilter, setItemTypeFilter] = useState('')
+    const labTestsEnabled = Boolean(settings?.labTestsEnabled)
     const [showHeldModal, setShowHeldModal] = useState(false)
     const [heldBills, setHeldBills] = useState(() => {
         try {
@@ -78,7 +80,7 @@ export default function POSBilling() {
             fetchMedicines()
         }, 200)
         return () => clearTimeout(timer)
-    }, [searchTerm, categoryFilter, fefoSort, page, limit])
+    }, [searchTerm, categoryFilter, itemTypeFilter, fefoSort, page, limit])
 
     useEffect(() => {
         const term = customerQuery.trim()
@@ -150,6 +152,11 @@ export default function POSBilling() {
                 sort: fefoSort ? 'fefo' : 'newest',
             }
             if (categoryFilter) params.category = categoryFilter
+            if (!labTestsEnabled) {
+                params.itemType = 'medicine'
+            } else if (itemTypeFilter) {
+                params.itemType = itemTypeFilter
+            }
             const response = await medicineAPI.getAll(params)
             setMedicines(response.data?.data || [])
             setPagination(response.data?.pagination || { total: 0, totalPages: 1 })
@@ -171,12 +178,13 @@ export default function POSBilling() {
     }
 
     const buildCartItem = (medicine, saleUnit = 'pack', qty = 1) => {
-        const defaultGst = settings?.defaultGSTRate ?? 18
+        const isService = medicine.itemType === 'service'
+        const defaultGst = isService ? 0 : (settings?.defaultGSTRate ?? 18)
         const gstRate = medicine.gstRate !== undefined && medicine.gstRate !== null ? medicine.gstRate : defaultGst
-        const unitsPerPack = Math.max(1, Number(medicine.unitsPerPack || 1))
-        const allowLooseSale = Boolean(medicine.allowLooseSale) && unitsPerPack > 1
+        const unitsPerPack = isService ? 1 : Math.max(1, Number(medicine.unitsPerPack || 1))
+        const allowLooseSale = !isService && Boolean(medicine.allowLooseSale) && unitsPerPack > 1
         const isLoose = saleUnit === 'loose' && allowLooseSale
-        const packMax = Number(medicine.quantity || 0)
+        const packMax = isService ? 99999 : Number(medicine.quantity || 0)
         const maxQty = isLoose ? Math.floor(packMax * unitsPerPack) : packMax
         const unitPrice = isLoose
             ? Number((Number(medicine.price) / unitsPerPack).toFixed(2))
@@ -185,18 +193,20 @@ export default function POSBilling() {
         return {
             medicineId: medicine._id,
             medicineName: medicine.name,
+            itemType: isService ? 'service' : 'medicine',
+            sampleType: medicine.sampleType || '',
             price: unitPrice,
             packPrice: Number(medicine.price),
             quantity: Math.min(Math.max(1, qty), Math.max(1, maxQty)),
             gstRate,
             maxQuantity: maxQty,
             packMaxQuantity: packMax,
-            packType: medicine.packType || 'Strip',
+            packType: isService ? 'Test' : (medicine.packType || 'Strip'),
             unitsPerPack,
             allowLooseSale,
             saleUnit: isLoose ? 'loose' : 'pack',
             category: medicine.category,
-            batchNumber: medicine.batchNumber || '',
+            batchNumber: isService ? '' : (medicine.batchNumber || ''),
             imageUrl: medicine.imageUrl || '',
         }
     }
@@ -728,6 +738,20 @@ export default function POSBilling() {
                             onKeyDown={handleSearchKeyDown}
                             className="input-field flex-1"
                         />
+                        {labTestsEnabled && (
+                            <select
+                                value={itemTypeFilter}
+                                onChange={(e) => {
+                                    setItemTypeFilter(e.target.value)
+                                    setPage(1)
+                                }}
+                                className="input-field sm:w-36"
+                            >
+                                <option value="">All Items</option>
+                                <option value="medicine">Medicines</option>
+                                <option value="service">Lab Tests</option>
+                            </select>
+                        )}
                         <select
                             value={categoryFilter}
                             onChange={(e) => {
@@ -788,21 +812,30 @@ export default function POSBilling() {
                                                         {med.name}
                                                     </p>
                                                 </div>
-                                                {med.scheduleType && med.scheduleType !== 'OTC' && (
-                                                    <span className="badge badge-warning text-[10px] shrink-0">
-                                                        Rx {med.scheduleType}
+                                                {med.itemType === 'service' ? (
+                                                    <span className="badge bg-sky-50 text-sky-700 border border-sky-200 text-[10px] shrink-0">
+                                                        Lab Test
                                                     </span>
+                                                ) : (
+                                                    med.scheduleType &&
+                                                    med.scheduleType !== 'OTC' && (
+                                                        <span className="badge badge-warning text-[10px] shrink-0">
+                                                            Rx {med.scheduleType}
+                                                        </span>
+                                                    )
                                                 )}
                                             </div>
                                             <p className="text-[10px] text-slate-500 truncate">
-                                                {med.genericSalt || med.category || 'General'}
+                                                {med.itemType === 'service'
+                                                    ? [med.sampleType && `Sample: ${med.sampleType}`, med.turnaroundTime].filter(Boolean).join(' • ') || med.category || 'Diagnostic'
+                                                    : med.genericSalt || med.category || 'General'}
                                             </p>
                                             <div className="flex items-center justify-between gap-1">
                                                 <p className="font-mono tabular-nums text-sm font-bold text-teal-700">
                                                     {formatCurrency(med.price)}
                                                 </p>
                                                 <div className="flex items-center gap-1 shrink-0">
-                                                    {med.allowLooseSale && Number(med.unitsPerPack || 1) > 1 && (
+                                                    {med.itemType !== 'service' && med.allowLooseSale && Number(med.unitsPerPack || 1) > 1 && (
                                                         <span className="pill bg-teal-50 text-teal-700 text-[10px]" title={`1 ${med.packType || 'Strip'} = ${med.unitsPerPack} units`}>
                                                             {formatCurrency(Number(med.price) / Number(med.unitsPerPack))}/tab
                                                         </span>
@@ -810,22 +843,29 @@ export default function POSBilling() {
                                                     {med.rackLocation && (
                                                         <span className="pill text-[10px]">Rack {med.rackLocation}</span>
                                                     )}
-                                                    {fefoSort && isNearExpiry(med.expiryDate) && (
+                                                    {med.itemType !== 'service' && fefoSort && isNearExpiry(med.expiryDate) && (
                                                         <span className="pill bg-amber-50 text-amber-700 text-[10px]">
                                                             Sell First
                                                         </span>
                                                     )}
                                                 </div>
                                             </div>
-                                            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
-                                                <span>Stock: <strong className={med.reorderLevel !== undefined && med.quantity <= med.reorderLevel ? 'text-amber-600' : 'text-slate-700'}>{med.quantity}</strong></span>
-                                                {med.batchNumber && (
-                                                    <span className="font-mono text-[10px] text-slate-600 truncate" title={`Batch ${med.batchNumber}`}>
-                                                        B:{med.batchNumber}
-                                                    </span>
-                                                )}
-                                                <span className="shrink-0">Exp: {new Date(med.expiryDate).toLocaleDateString()}</span>
-                                            </div>
+                                            {med.itemType === 'service' ? (
+                                                <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                                                    <span>Service • GST {med.gstRate ?? 0}%</span>
+                                                    {med.normalRange && <span className="truncate max-w-[130px]" title={med.normalRange}>Ref: {med.normalRange}</span>}
+                                                </div>
+                                            ) : (
+                                                <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                                                    <span>Stock: <strong className={med.reorderLevel !== undefined && med.quantity <= med.reorderLevel ? 'text-amber-600' : 'text-slate-700'}>{med.quantity}</strong></span>
+                                                    {med.batchNumber && (
+                                                        <span className="font-mono text-[10px] text-slate-600 truncate" title={`Batch ${med.batchNumber}`}>
+                                                            B:{med.batchNumber}
+                                                        </span>
+                                                    )}
+                                                    <span className="shrink-0">Exp: {new Date(med.expiryDate).toLocaleDateString()}</span>
+                                                </div>
+                                            )}
                                         </div>
                                         <button
                                             type="button"

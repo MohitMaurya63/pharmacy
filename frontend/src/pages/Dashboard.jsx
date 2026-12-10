@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { purchaseAPI, reportAPI, saleAPI } from '../services/api'
+import { purchaseAPI, reportAPI, saleAPI, resolveMediaUrl } from '../services/api'
 import { formatCurrency } from '../utils/format'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
@@ -938,9 +938,18 @@ export default function Dashboard() {
                                         </div>
 
                                         <div className="min-w-0 flex-1">
-                                            <p className="text-sm font-semibold text-slate-900 truncate">
-                                                {med.name}
-                                            </p>
+                                            <div className="flex items-center gap-2">
+                                                {med.imageUrl && (
+                                                    <img
+                                                        src={resolveMediaUrl(med.imageUrl)}
+                                                        alt={med.name}
+                                                        className="h-7 w-7 rounded-md object-cover border border-slate-200 bg-white shrink-0"
+                                                    />
+                                                )}
+                                                <p className="text-sm font-semibold text-slate-900 truncate">
+                                                    {med.name}
+                                                </p>
+                                            </div>
                                             <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
                                                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] shrink-0">
                                                     {med.batchNumber}
@@ -1028,9 +1037,18 @@ export default function Dashboard() {
                                         </div>
 
                                         <div className="min-w-0 flex-1">
-                                            <p className="text-sm font-semibold text-slate-900 truncate">
-                                                {med.name}
-                                            </p>
+                                            <div className="flex items-center gap-2">
+                                                {med.imageUrl && (
+                                                    <img
+                                                        src={resolveMediaUrl(med.imageUrl)}
+                                                        alt={med.name}
+                                                        className="h-7 w-7 rounded-md object-cover border border-slate-200 bg-white shrink-0"
+                                                    />
+                                                )}
+                                                <p className="text-sm font-semibold text-slate-900 truncate">
+                                                    {med.name}
+                                                </p>
+                                            </div>
                                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
                                                 <span className="font-mono text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
                                                     {med.batchNumber}

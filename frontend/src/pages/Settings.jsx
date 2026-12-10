@@ -33,6 +33,7 @@ function Settings() {
         smsEnabled: false,
         emailEnabled: false,
         barcodeEnabled: true,
+        labTestsEnabled: false,
     })
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
@@ -74,6 +75,7 @@ function Settings() {
                 smsEnabled: data.smsEnabled || false,
                 emailEnabled: data.emailEnabled || false,
                 barcodeEnabled: data.barcodeEnabled !== false,
+                labTestsEnabled: Boolean(data.labTestsEnabled),
             })
             setLoading(false)
         } catch (err) {
@@ -449,7 +451,7 @@ function Settings() {
 
                 <div className="border-t border-slate-100 pt-5">
                     <h2 className="section-title text-base sm:text-lg text-slate-900 mb-3">Features</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm text-slate-600">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm text-slate-600">
                         <label className="flex items-start gap-2.5 border border-slate-200 rounded-xl p-3 cursor-pointer hover:bg-slate-50">
                             <input
                                 type="checkbox"
@@ -487,6 +489,19 @@ function Settings() {
                             <span>
                                 <span className="font-semibold text-slate-800 block">Barcode Support</span>
                                 <span className="text-xs text-slate-500">Auto-generate & scan barcodes</span>
+                            </span>
+                        </label>
+                        <label className="flex items-start gap-2.5 border border-slate-200 rounded-xl p-3 cursor-pointer hover:bg-slate-50">
+                            <input
+                                type="checkbox"
+                                name="labTestsEnabled"
+                                checked={formData.labTestsEnabled}
+                                onChange={handleChange}
+                                className="mt-1 accent-teal-600"
+                            />
+                            <span>
+                                <span className="font-semibold text-slate-800 block">Lab Tests &amp; Checkups</span>
+                                <span className="text-xs text-slate-500">BP, Sugar, Thyroid, Blood &amp; Urine tests</span>
                             </span>
                         </label>
                     </div>

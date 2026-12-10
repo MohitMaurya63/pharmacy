@@ -23,6 +23,8 @@ import { useAuth } from '../context/AuthContext'
 import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import { TableSkeleton } from '../components/common/Skeleton'
+import LabTestsTab from '../components/reports/LabTestsTab'
+import CustomersReportTab from '../components/reports/CustomersReportTab'
 
 const VALID_TABS = [
     'dashboard',
@@ -32,18 +34,25 @@ const VALID_TABS = [
     'inventory',
     'profit',
     'suppliers',
+    'customers',
     'gst',
     'schedule',
     'staff',
     'returns',
+    'lab',
 ]
 
 export default function Reports() {
     const now = new Date()
     const { user } = useAuth()
     const isAdmin = user?.role === 'admin'
-    const allowedTabs = isAdmin ? VALID_TABS : VALID_TABS.filter((t) => t !== 'profit')
     const { settings } = useSettings()
+    const labTestsEnabled = Boolean(settings?.labTestsEnabled)
+    const allowedTabs = VALID_TABS.filter((t) => {
+        if (t === 'profit' && !isAdmin) return false
+        if (t === 'lab' && !labTestsEnabled) return false
+        return true
+    })
     const { toast } = useUI()
     const [searchParams, setSearchParams] = useSearchParams()
     const urlTab = searchParams.get('tab')
@@ -54,11 +63,11 @@ export default function Reports() {
     useEffect(() => {
         if (urlTab && allowedTabs.includes(urlTab) && urlTab !== activeTab) {
             setActiveTabState(urlTab)
-        } else if (urlTab === 'profit' && !isAdmin) {
+        } else if ((urlTab === 'profit' && !isAdmin) || (urlTab === 'lab' && !labTestsEnabled)) {
             setActiveTabState('dashboard')
             setSearchParams({}, { replace: true })
         }
-    }, [urlTab, isAdmin])
+    }, [urlTab, isAdmin, labTestsEnabled])
 
     const setActiveTab = (tab) => {
         setActiveTabState(tab)
@@ -75,6 +84,8 @@ export default function Reports() {
     const [inventoryData, setInventoryData] = useState(null)
     const [staffData, setStaffData] = useState(null)
     const [returnsData, setReturnsData] = useState(null)
+    const [labData, setLabData] = useState(null)
+    const [customersReportData, setCustomersReportData] = useState(null)
     const [scheduleFilter, setScheduleFilter] = useState('h1x')
     const [scheduleSearch, setScheduleSearch] = useState('')
     const [loading, setLoading] = useState(false)
@@ -192,6 +203,18 @@ export default function Reports() {
                 if (endDate) params.endDate = endDate
                 const response = await reportAPI.getReturnsAudit(params)
                 setReturnsData(response.data)
+            } else if (activeTab === 'lab') {
+                const params = {}
+                if (startDate) params.startDate = startDate
+                if (endDate) params.endDate = endDate
+                const response = await reportAPI.getLabTests(params)
+                setLabData(response.data)
+            } else if (activeTab === 'customers') {
+                const params = {}
+                if (startDate) params.startDate = startDate
+                if (endDate) params.endDate = endDate
+                const response = await reportAPI.getCustomers(params)
+                setCustomersReportData(response.data)
             }
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load report')
@@ -213,10 +236,12 @@ export default function Reports() {
         { id: 'inventory', label: 'Inventory & Expiry' },
         ...(isAdmin ? [{ id: 'profit', label: 'Profit Analytics' }] : []),
         { id: 'suppliers', label: 'Suppliers' },
+        { id: 'customers', label: 'Customers' },
         { id: 'gst', label: 'GST Report' },
         { id: 'schedule', label: 'Schedule H1' },
         { id: 'staff', label: 'Staff & Shift' },
         { id: 'returns', label: 'Returns & Audit' },
+        ...(labTestsEnabled ? [{ id: 'lab', label: 'Lab & Checkups' }] : []),
     ]
 
     const monthNames = [
@@ -1808,6 +1833,8 @@ export default function Reports() {
                 const netProfit = Number(profitData.netProfit || 0)
                 const grossProfit = Number(profitData.grossProfit || 0)
                 const itemRev = Number(profitData.itemSalesRevenue || 0)
+                const medRev = Number(profitData.medicineItemRevenue || 0)
+                const labRev = Number(profitData.serviceItemRevenue || 0)
                 const itemCost = Number(profitData.itemPurchaseCost || 0)
                 const itemProfit = Number(profitData.itemWiseProfit || 0)
                 const itemMargin = profitData.itemWiseMargin || '0.00'
@@ -1835,6 +1862,12 @@ export default function Reports() {
 
                 const bridgeRows = [
                     { label: 'Item Sales Revenue', value: itemRev, color: 'bg-teal-600', text: 'text-teal-700' },
+                    ...(labTestsEnabled && labRev > 0
+                        ? [
+                              { label: 'Medicines Revenue', value: medRev, color: 'bg-emerald-600', text: 'text-emerald-700' },
+                              { label: 'Lab Tests & Checkups Revenue', value: labRev, color: 'bg-sky-600', text: 'text-sky-700' },
+                          ]
+                        : []),
                     { label: 'Item Purchase Cost', value: itemCost, color: 'bg-slate-500', text: 'text-slate-700' },
                     {
                         label: `Item-wise Net Margin (${itemMargin}%)`,
@@ -3361,6 +3394,38 @@ export default function Reports() {
                         setEndDate(e)
                     }}
                     settings={settings}
+                    toast={toast}
+                />
+            )}
+
+            {!loading && activeTab === 'lab' && labData && (
+                <LabTestsTab
+                    data={labData}
+                    startDate={startDate}
+                    endDate={endDate}
+                    onStartDateChange={setStartDate}
+                    onEndDateChange={setEndDate}
+                    onPresetApply={(s, e) => {
+                        setStartDate(s)
+                        setEndDate(e)
+                    }}
+                    onRefresh={loadReportData}
+                    settings={settings}
+                    toast={toast}
+                />
+            )}
+
+            {!loading && activeTab === 'customers' && customersReportData && (
+                <CustomersReportTab
+                    data={customersReportData}
+                    startDate={startDate}
+                    endDate={endDate}
+                    onStartDateChange={setStartDate}
+                    onEndDateChange={setEndDate}
+                    onPresetApply={(s, e) => {
+                        setStartDate(s)
+                        setEndDate(e)
+                    }}
                     toast={toast}
                 />
             )}

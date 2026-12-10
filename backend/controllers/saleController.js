@@ -239,24 +239,26 @@ const createSale = async (req, res) => {
         return res.status(404).json({ message: `Medicine with ID ${item.medicineId} not found` });
       }
 
-      if (medicine.isExpired || new Date(medicine.expiryDate) < today) {
+      const isService = medicine.itemType === 'service';
+
+      if (!isService && (medicine.isExpired || new Date(medicine.expiryDate) < today)) {
         return res.status(400).json({
           message: `${medicine.name} (Batch ${medicine.batchNumber}) is expired and cannot be sold`,
         });
       }
 
       const requestedUnit = item.saleUnit === 'loose' ? 'loose' : 'pack';
-      const unitsPerPack = Math.max(1, Number(medicine.unitsPerPack || 1));
-      const isLoose = requestedUnit === 'loose' && medicine.allowLooseSale && unitsPerPack > 1;
+      const unitsPerPack = isService ? 1 : Math.max(1, Number(medicine.unitsPerPack || 1));
+      const isLoose = !isService && requestedUnit === 'loose' && medicine.allowLooseSale && unitsPerPack > 1;
 
-      if (requestedUnit === 'loose' && (!medicine.allowLooseSale || unitsPerPack <= 1)) {
+      if (!isService && requestedUnit === 'loose' && (!medicine.allowLooseSale || unitsPerPack <= 1)) {
         return res.status(400).json({
           message: `Loose tablet/unit sale is not enabled for ${medicine.name}`,
         });
       }
 
-      const packQtyRequired = isLoose ? Number((qty / unitsPerPack).toFixed(4)) : qty;
-      if (Number(medicine.quantity) + 1e-6 < packQtyRequired) {
+      const packQtyRequired = isService ? 0 : isLoose ? Number((qty / unitsPerPack).toFixed(4)) : qty;
+      if (!isService && Number(medicine.quantity) + 1e-6 < packQtyRequired) {
         const availLoose = Math.floor(Number(medicine.quantity || 0) * unitsPerPack);
         return res.status(400).json({
           message: isLoose
@@ -272,15 +274,18 @@ const createSale = async (req, res) => {
       const gstRate =
         medicine.gstRate !== undefined && medicine.gstRate !== null
           ? Number(medicine.gstRate)
-          : Number(settings.defaultGSTRate ?? 18);
+          : isService
+            ? 0
+            : Number(settings.defaultGSTRate ?? 18);
 
       grossSubtotal += itemSubtotal;
 
       validatedEntries.push({
         medicine,
+        isService,
         qty,
         saleUnit: isLoose ? 'loose' : 'pack',
-        packType: medicine.packType || 'Strip',
+        packType: isService ? 'Test' : medicine.packType || 'Strip',
         unitsPerPack,
         packQtyRequired,
         unitPrice,
@@ -314,11 +319,13 @@ const createSale = async (req, res) => {
     // Phase 2: Deduct stock
     const processedItems = [];
     for (const entry of validatedEntries) {
-      entry.medicine.quantity = Math.max(
-        0,
-        Number((Number(entry.medicine.quantity || 0) - entry.packQtyRequired).toFixed(4))
-      );
-      await entry.medicine.save();
+      if (!entry.isService) {
+        entry.medicine.quantity = Math.max(
+          0,
+          Number((Number(entry.medicine.quantity || 0) - entry.packQtyRequired).toFixed(4))
+        );
+        await entry.medicine.save();
+      }
 
       processedItems.push({
         medicineId: entry.medicine._id,
@@ -332,6 +339,11 @@ const createSale = async (req, res) => {
         saleUnit: entry.saleUnit,
         packType: entry.packType,
         unitsPerPack: entry.unitsPerPack,
+        itemType: entry.isService ? 'service' : 'medicine',
+        sampleType: entry.isService ? entry.medicine.sampleType || '' : '',
+        normalRange: entry.isService ? entry.medicine.normalRange || '' : '',
+        testStatus: entry.isService ? 'pending' : 'pending',
+        testResult: '',
         returnedQuantity: 0,
       });
     }
@@ -442,8 +454,9 @@ const cancelSale = async (req, res) => {
       return res.status(400).json({ message: 'Sale is already cancelled' });
     }
 
-    // Restore remaining (non-returned) inventory
+    // Restore remaining (non-returned) inventory for stocked medicines
     for (const item of sale.items) {
+      if (item.itemType === 'service') continue;
       const remainingQty = Math.max(0, Number(item.quantity || 0) - Number(item.returnedQuantity || 0));
       if (remainingQty <= 0) continue;
       const upp = Math.max(1, Number(item.unitsPerPack || 1));
@@ -452,7 +465,7 @@ const cancelSale = async (req, res) => {
           ? Number((remainingQty / upp).toFixed(4))
           : remainingQty;
       const medicine = await Medicine.findById(item.medicineId);
-      if (medicine) {
+      if (medicine && medicine.itemType !== 'service') {
         medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
         await medicine.save();
       }
@@ -536,15 +549,17 @@ const returnSaleItems = async (req, res) => {
     const returnLogItems = [];
 
     for (const entry of validatedReturns) {
-      const upp = Math.max(1, Number(entry.saleItem.unitsPerPack || 1));
-      const restorePacks =
-        entry.saleItem.saleUnit === 'loose' && upp > 1
-          ? Number((entry.qty / upp).toFixed(4))
-          : entry.qty;
-      const medicine = await Medicine.findById(entry.saleItem.medicineId);
-      if (medicine) {
-        medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
-        await medicine.save();
+      if (entry.saleItem.itemType !== 'service') {
+        const upp = Math.max(1, Number(entry.saleItem.unitsPerPack || 1));
+        const restorePacks =
+          entry.saleItem.saleUnit === 'loose' && upp > 1
+            ? Number((entry.qty / upp).toFixed(4))
+            : entry.qty;
+        const medicine = await Medicine.findById(entry.saleItem.medicineId);
+        if (medicine && medicine.itemType !== 'service') {
+          medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
+          await medicine.save();
+        }
       }
       entry.saleItem.returnedQuantity = Number(entry.saleItem.returnedQuantity || 0) + entry.qty;
       totalRefund += entry.itemRefund;
@@ -681,6 +696,46 @@ const syncBillCounter = async (req, res) => {
   }
 };
 
+// @desc    Update lab/checkup test results & status on a sale
+// @route   PATCH /api/sales/:id/test-results
+// @access  Private
+const updateSaleTestResults = async (req, res) => {
+  try {
+    const sale = await Sale.findById(req.params.id);
+    if (!sale) {
+      return res.status(404).json({ message: 'Sale not found' });
+    }
+
+    const { results } = req.body;
+    if (!Array.isArray(results)) {
+      return res.status(400).json({ message: 'Results array is required' });
+    }
+
+    const validStatuses = ['pending', 'sample_collected', 'completed'];
+    for (const entry of results) {
+      const item = sale.items.id(entry.itemId);
+      if (!item) continue;
+      if (entry.testStatus && validStatuses.includes(entry.testStatus)) {
+        item.testStatus = entry.testStatus;
+      }
+      if (entry.testResult !== undefined) {
+        item.testResult = String(entry.testResult).trim();
+      }
+      if (item.testStatus === 'completed' || item.testResult) {
+        item.reportedAt = new Date();
+      }
+    }
+
+    const updatedSale = await sale.save();
+    await updatedSale.populate('staffId', 'name email');
+    await updatedSale.populate('customerId', 'name email phone');
+    await updatedSale.populate('items.medicineId');
+    res.json(updatedSale);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getSales,
   getSaleById,
@@ -688,6 +743,7 @@ module.exports = {
   getTodaysSales,
   cancelSale,
   returnSaleItems,
+  updateSaleTestResults,
   downloadInvoicePDF,
   sendInvoiceViaEmail,
   syncBillCounter,

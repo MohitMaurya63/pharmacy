@@ -20,18 +20,32 @@ const getAppSettings = async () => {
 // @access  Private
 const getMedicines = async (req, res) => {
   try {
-    const { category, supplier, search, lowStock, expiring, expired, inStock, excludeExpired, sort } = req.query;
+    const { category, supplier, search, lowStock, expiring, expired, inStock, excludeExpired, sort, itemType } = req.query;
     const settings = await getAppSettings();
     const filter = {};
     const sortOption = sort === 'fefo' ? { expiryDate: 1, name: 1 } : { createdAt: -1 };
 
+    if (itemType === 'service') {
+      filter.itemType = 'service';
+    } else if (itemType === 'medicine') {
+      filter.itemType = { $ne: 'service' };
+    }
+
     if (category) filter.category = category;
     if (supplier) filter.supplier = supplier;
     if (lowStock === 'true') {
+      filter.itemType = { $ne: 'service' };
       filter.$expr = { $lte: ['$quantity', '$reorderLevel'] };
     }
-    if (inStock === 'true') {
-      filter.quantity = { $gt: 0 };
+    if (inStock === 'true' && itemType !== 'service') {
+      if (itemType === 'medicine') {
+        filter.quantity = { $gt: 0 };
+      } else {
+        filter.$and = filter.$and || [];
+        filter.$and.push({
+          $or: [{ itemType: 'service' }, { quantity: { $gt: 0 } }],
+        });
+      }
     }
 
     const now = new Date();
@@ -39,14 +53,29 @@ const getMedicines = async (req, res) => {
     startOfToday.setHours(0, 0, 0, 0);
 
     if (expired === 'true') {
+      filter.itemType = { $ne: 'service' };
       filter.expiryDate = { $lt: startOfToday };
     } else if (expiring === 'true') {
+      filter.itemType = { $ne: 'service' };
       const daysAhead = settings.expiryAlertDays || 30;
       const expiryLimit = new Date(now.getTime() + daysAhead * 24 * 60 * 60 * 1000);
       filter.expiryDate = { $gte: startOfToday, $lte: expiryLimit };
     } else if (excludeExpired === 'true') {
-      filter.isExpired = { $ne: true };
-      filter.expiryDate = { $gte: startOfToday };
+      const endOfToday = new Date(now);
+      endOfToday.setHours(23, 59, 59, 999);
+      filter.$and = filter.$and || [];
+      filter.$and.push({
+        $or: [
+          {
+            itemType: 'service',
+            $and: [
+              { $or: [{ validFrom: { $exists: false } }, { validFrom: null }, { validFrom: { $lte: endOfToday } }] },
+              { $or: [{ validTo: { $exists: false } }, { validTo: null }, { validTo: { $gte: startOfToday } }] },
+            ],
+          },
+          { itemType: { $ne: 'service' }, isExpired: { $ne: true }, expiryDate: { $gte: startOfToday } },
+        ],
+      });
     }
 
     if (search) {
@@ -76,7 +105,7 @@ const getMedicines = async (req, res) => {
           .sort(sortOption)
           .skip(skip)
           .limit(limit),
-        Medicine.find({}).select('quantity price reorderLevel expiryDate isExpired'),
+        Medicine.find({}).select('itemType quantity price reorderLevel expiryDate isExpired'),
       ]);
 
       let totalStockUnits = 0;
@@ -85,8 +114,15 @@ const getMedicines = async (req, res) => {
       let outOfStockCount = 0;
       let expiringCount = 0;
       let expiredCount = 0;
+      let totalServices = 0;
+      let totalMedicineSkus = 0;
 
       allMedicines.forEach((m) => {
+        if (m.itemType === 'service') {
+          totalServices += 1;
+          return;
+        }
+        totalMedicineSkus += 1;
         const qty = Number(m.quantity || 0);
         const price = Number(m.price || 0);
         const reorder = Number(m.reorderLevel ?? 10);
@@ -106,7 +142,8 @@ const getMedicines = async (req, res) => {
         data: medicines,
         pagination: buildPaginationMeta(total, page, limit),
         summary: {
-          totalMedicines: allMedicines.length,
+          totalMedicines: totalMedicineSkus,
+          totalServices,
           totalStockUnits,
           totalInventoryValue,
           lowStockCount,
@@ -166,9 +203,19 @@ const createMedicine = async (req, res) => {
       genericSalt,
       scheduleType,
       imageUrl,
+      itemType: rawItemType,
+      sampleType,
+      normalRange,
+      turnaroundTime,
     } = req.body;
 
-    if (!name || !category || !batchNumber || !supplier) {
+    const itemType = rawItemType === 'service' ? 'service' : 'medicine';
+    const isService = itemType === 'service';
+
+    if (!name || !category) {
+      return res.status(400).json({ message: 'Name and category are required' });
+    }
+    if (!isService && (!batchNumber || !supplier)) {
       return res.status(400).json({ message: 'Name, category, batch number, and supplier are required' });
     }
 
@@ -177,11 +224,16 @@ const createMedicine = async (req, res) => {
     const parsedPurchasePrice =
       purchasePrice !== undefined && purchasePrice !== '' ? Number(purchasePrice) : 0;
     const parsedMrp = mrp !== undefined && mrp !== '' ? Number(mrp) : parsedPrice;
-    const parsedQuantity = Number(quantity);
+    const parsedQuantity = isService ? 0 : Number(quantity);
     const parsedGst =
-      gstRate !== undefined && gstRate !== '' ? Number(gstRate) : settings.defaultGSTRate ?? 18;
-    const parsedReorder =
-      reorderLevel !== undefined && reorderLevel !== ''
+      gstRate !== undefined && gstRate !== ''
+        ? Number(gstRate)
+        : isService
+          ? 0
+          : settings.defaultGSTRate ?? 18;
+    const parsedReorder = isService
+      ? 0
+      : reorderLevel !== undefined && reorderLevel !== ''
         ? Number(reorderLevel)
         : settings.defaultReorderLevel ?? 10;
 
@@ -204,64 +256,81 @@ const createMedicine = async (req, res) => {
       return res.status(400).json({ message: 'Reorder level cannot be negative' });
     }
 
-    const expiry = new Date(expiryDate);
-    if (!expiryDate || Number.isNaN(expiry.getTime())) {
-      return res.status(400).json({ message: 'Expiry date is invalid' });
-    }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    if (expiry < today) {
-      return res.status(400).json({ message: 'Expiry date cannot be in the past' });
-    }
+    let expiry = null;
+    if (!isService) {
+      expiry = new Date(expiryDate);
+      if (!expiryDate || Number.isNaN(expiry.getTime())) {
+        return res.status(400).json({ message: 'Expiry date is invalid' });
+      }
+      if (expiry < today) {
+        return res.status(400).json({ message: 'Expiry date cannot be in the past' });
+      }
 
-    const medicineExists = await Medicine.findOne({ batchNumber: batchNumber.trim(), supplier });
-    if (medicineExists) {
-      return res.status(400).json({ message: 'Medicine with this batch number already exists for the supplier' });
+      const medicineExists = await Medicine.findOne({
+        itemType: { $ne: 'service' },
+        batchNumber: batchNumber.trim(),
+        supplier,
+      });
+      if (medicineExists) {
+        return res.status(400).json({ message: 'Medicine with this batch number already exists for the supplier' });
+      }
     }
 
     const normalizedBarcode =
       barcode && String(barcode).trim()
         ? String(barcode).trim()
-        : settings.barcodeEnabled
+        : !isService && settings.barcodeEnabled
           ? generateBarcodeString(name)
           : undefined;
 
     if (normalizedBarcode) {
       const barcodeExists = await Medicine.findOne({ barcode: normalizedBarcode });
       if (barcodeExists) {
-        return res.status(400).json({ message: 'Barcode already exists for another medicine' });
+        return res.status(400).json({ message: 'Barcode already exists for another item' });
       }
     }
 
     const validSchedule = ['OTC', 'H', 'H1', 'X'].includes(scheduleType) ? scheduleType : 'OTC';
 
     const medicine = new Medicine({
+      itemType,
+      sampleType: sampleType !== undefined ? String(sampleType).trim() : '',
+      normalRange: normalRange !== undefined ? String(normalRange).trim() : '',
+      turnaroundTime: turnaroundTime !== undefined ? String(turnaroundTime).trim() : '',
+      isCombo: isService && Boolean(req.body.isCombo),
+      validFrom: isService && req.body.validFrom ? new Date(req.body.validFrom) : undefined,
+      validTo: isService && req.body.validTo ? new Date(req.body.validTo) : undefined,
       name: String(name).trim(),
       category: String(category).trim(),
-      batchNumber: String(batchNumber).trim(),
+      batchNumber: isService ? undefined : String(batchNumber).trim(),
       price: parsedPrice,
       purchasePrice: parsedPurchasePrice,
       mrp: parsedMrp,
       quantity: parsedQuantity,
-      expiryDate,
-      supplier,
+      expiryDate: isService ? undefined : expiryDate,
+      supplier: isService ? undefined : supplier,
       description: description !== undefined ? String(description).trim() : '',
       reorderLevel: parsedReorder,
-      isExpired: expiry < today,
+      isExpired: isService ? false : expiry < today,
       gstRate: parsedGst,
       barcode: normalizedBarcode,
       hsnCode: hsnCode !== undefined ? String(hsnCode).trim() : '',
       rackLocation: rackLocation !== undefined ? String(rackLocation).trim() : '',
       manufacturer: manufacturer !== undefined ? String(manufacturer).trim() : '',
       genericSalt: req.body.genericSalt !== undefined ? String(req.body.genericSalt).trim() : '',
-      scheduleType: validSchedule,
+      scheduleType: isService ? 'OTC' : validSchedule,
       imageUrl: req.body.imageUrl !== undefined ? String(req.body.imageUrl || '').trim() : '',
-      packType: req.body.packType ? String(req.body.packType).trim() : 'Strip',
+      packType: isService ? 'Test' : req.body.packType ? String(req.body.packType).trim() : 'Strip',
       unitsPerPack:
-        req.body.unitsPerPack !== undefined && !Number.isNaN(Number(req.body.unitsPerPack)) && Number(req.body.unitsPerPack) >= 1
+        !isService &&
+        req.body.unitsPerPack !== undefined &&
+        !Number.isNaN(Number(req.body.unitsPerPack)) &&
+        Number(req.body.unitsPerPack) >= 1
           ? Number(req.body.unitsPerPack)
           : 1,
-      allowLooseSale: Boolean(req.body.allowLooseSale) && Number(req.body.unitsPerPack || 1) > 1,
+      allowLooseSale: !isService && Boolean(req.body.allowLooseSale) && Number(req.body.unitsPerPack || 1) > 1,
     });
 
     const createdMedicine = await medicine.save();
@@ -282,12 +351,28 @@ const updateMedicine = async (req, res) => {
       return res.status(404).json({ message: 'Medicine not found' });
     }
 
-    const nextBatch = req.body.batchNumber ? String(req.body.batchNumber).trim() : medicine.batchNumber;
-    const nextSupplier = req.body.supplier || medicine.supplier;
+    const nextItemType = req.body.itemType === 'service' ? 'service' : req.body.itemType === 'medicine' ? 'medicine' : (medicine.itemType || 'medicine');
+    const isService = nextItemType === 'service';
+    medicine.itemType = nextItemType;
 
-    if (req.body.batchNumber || req.body.supplier) {
+    if (req.body.sampleType !== undefined) medicine.sampleType = String(req.body.sampleType).trim();
+    if (req.body.normalRange !== undefined) medicine.normalRange = String(req.body.normalRange).trim();
+    if (req.body.turnaroundTime !== undefined) medicine.turnaroundTime = String(req.body.turnaroundTime).trim();
+    if (req.body.isCombo !== undefined) medicine.isCombo = isService && Boolean(req.body.isCombo);
+    if (req.body.validFrom !== undefined) {
+      medicine.validFrom = isService && req.body.validFrom ? new Date(req.body.validFrom) : undefined;
+    }
+    if (req.body.validTo !== undefined) {
+      medicine.validTo = isService && req.body.validTo ? new Date(req.body.validTo) : undefined;
+    }
+
+    const nextBatch = isService ? '' : (req.body.batchNumber ? String(req.body.batchNumber).trim() : medicine.batchNumber);
+    const nextSupplier = isService ? undefined : (req.body.supplier || medicine.supplier);
+
+    if (!isService && (req.body.batchNumber || req.body.supplier)) {
       const existing = await Medicine.findOne({
         _id: { $ne: medicine._id },
+        itemType: { $ne: 'service' },
         batchNumber: nextBatch,
         supplier: nextSupplier,
       });
@@ -344,7 +429,11 @@ const updateMedicine = async (req, res) => {
       medicine.reorderLevel = parsedReorder;
     }
 
-    if (req.body.expiryDate) {
+    if (isService) {
+      medicine.expiryDate = undefined;
+      medicine.isExpired = false;
+      medicine.quantity = 0;
+    } else if (req.body.expiryDate) {
       const expiry = new Date(req.body.expiryDate);
       if (Number.isNaN(expiry.getTime())) {
         return res.status(400).json({ message: 'Expiry date is invalid' });
@@ -454,6 +543,7 @@ const getExpiringMedicines = async (req, res) => {
     const expiryDate = new Date(today.getTime() + daysAhead * 24 * 60 * 60 * 1000);
 
     const medicines = await Medicine.find({
+      itemType: { $ne: 'service' },
       expiryDate: { $lte: expiryDate, $gte: today },
       isExpired: false,
     })
@@ -472,6 +562,7 @@ const getExpiringMedicines = async (req, res) => {
 const getLowStockMedicines = async (req, res) => {
   try {
     const medicines = await Medicine.find({
+      itemType: { $ne: 'service' },
       $expr: { $lte: ['$quantity', '$reorderLevel'] },
     })
       .populate('supplier')

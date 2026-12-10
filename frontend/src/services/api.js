@@ -70,6 +70,7 @@ export const saleAPI = {
     getTodaysSales: () => apiClient.get('/sales/today/summary'),
     cancelSale: (id) => apiClient.put(`/sales/${id}/cancel`),
     returnItems: (id, data) => apiClient.put(`/sales/${id}/return`, data),
+    updateTestResults: (id, results) => apiClient.patch(`/sales/${id}/test-results`, { results }),
     downloadPDF: (id) => apiClient.get(`/sales/${id}/download-pdf`, { responseType: 'blob' }),
     sendEmail: (id, email) => apiClient.post(`/sales/${id}/send-email`, { email }),
     syncCounter: () => apiClient.post('/sales/sync-counter'),
@@ -117,6 +118,8 @@ export const reportAPI = {
     getInventoryValuation: () => apiClient.get('/reports/inventory-valuation'),
     getStaffPerformance: (params) => apiClient.get('/reports/staff-performance', { params }),
     getReturnsAudit: (params) => apiClient.get('/reports/returns-audit', { params }),
+    getLabTests: (params) => apiClient.get('/reports/lab-tests', { params }),
+    getCustomers: (params) => apiClient.get('/reports/customers', { params }),
 }
 
 export const settingsAPI = {

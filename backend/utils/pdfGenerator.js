@@ -327,16 +327,22 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
                 doc.restore();
             }
 
+            const isService = item.itemType === 'service' || item.medicineId?.itemType === 'service';
             const qty = Number(item.quantity || 0);
-            const qtyLabel =
-                item.saleUnit === 'loose'
+            const qtyLabel = isService
+                ? String(qty)
+                : item.saleUnit === 'loose'
                     ? `${qty} Tab`
                     : Number(item.unitsPerPack || 1) > 1
                         ? `${qty} ${item.packType || 'Strip'}`
                         : String(qty);
             const price = Number(item.price || 0);
             const itemTotal = Number(item.subtotal ?? qty * price);
-            const batch = item.medicineId?.batchNumber || item.batchNumber || '-';
+            const batch = isService
+                ? item.sampleType
+                    ? `Test (${item.sampleType})`
+                    : 'Lab Test'
+                : item.medicineId?.batchNumber || item.batchNumber || '-';
             const hsn = item.hsnCode || item.medicineId?.hsnCode || '';
             const gstRate = item.gstRate !== undefined && item.gstRate !== null ? Number(item.gstRate) : 0;
 
@@ -348,7 +354,12 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
                 width: pageWidth * 0.38,
                 lineBreak: false,
             });
-            if (hsn) {
+            if (isService && item.testResult) {
+                doc.font('Helvetica').fontSize(7).fillColor('#0F766E').text(`Result: ${item.testResult}`, col.item, currentY + 11, {
+                    width: pageWidth * 0.38,
+                    lineBreak: false,
+                });
+            } else if (hsn) {
                 doc.font('Helvetica').fontSize(7).fillColor('#64748B').text(`HSN: ${hsn}`, col.item, currentY + 11, {
                     width: pageWidth * 0.38,
                     lineBreak: false,

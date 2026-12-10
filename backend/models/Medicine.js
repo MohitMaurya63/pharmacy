@@ -12,9 +12,42 @@ const medicineSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    itemType: {
+      type: String,
+      enum: ['medicine', 'service'],
+      default: 'medicine',
+    },
+    sampleType: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    normalRange: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    turnaroundTime: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    isCombo: {
+      type: Boolean,
+      default: false,
+    },
+    validFrom: {
+      type: Date,
+    },
+    validTo: {
+      type: Date,
+    },
     batchNumber: {
       type: String,
-      required: true,
+      required: function () {
+        return this.itemType !== 'service';
+      },
+      default: '',
     },
     price: {
       type: Number,
@@ -23,18 +56,24 @@ const medicineSchema = new mongoose.Schema(
     },
     quantity: {
       type: Number,
-      required: true,
+      required: function () {
+        return this.itemType !== 'service';
+      },
       default: 0,
       min: 0,
     },
     expiryDate: {
       type: Date,
-      required: true,
+      required: function () {
+        return this.itemType !== 'service';
+      },
     },
     supplier: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Supplier',
-      required: true,
+      required: function () {
+        return this.itemType !== 'service';
+      },
     },
     description: {
       type: String,
@@ -117,7 +156,11 @@ const medicineSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-medicineSchema.index({ batchNumber: 1, supplier: 1 }, { unique: true });
+medicineSchema.index(
+  { batchNumber: 1, supplier: 1 },
+  { unique: true, partialFilterExpression: { itemType: 'medicine' } }
+);
+medicineSchema.index({ itemType: 1 });
 medicineSchema.index({ expiryDate: 1 });
 medicineSchema.index({ category: 1, quantity: 1 });
 medicineSchema.index({ name: 1 });

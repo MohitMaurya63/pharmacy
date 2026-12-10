@@ -107,6 +107,27 @@ const settingsSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
         },
+        labTestsEnabled: {
+            type: Boolean,
+            default: false,
+        },
+        labTestPresets: {
+            type: [
+                {
+                    name: { type: String, required: true, trim: true },
+                    category: { type: String, default: 'Lab & Checkup', trim: true },
+                    sampleType: { type: String, default: 'Blood', trim: true },
+                    turnaroundTime: { type: String, default: 'Same Day', trim: true },
+                    normalRange: { type: String, default: '', trim: true },
+                    description: { type: String, default: '', trim: true },
+                    price: { type: Number, default: 0, min: 0 },
+                    isCombo: { type: Boolean, default: false },
+                    validFrom: { type: Date },
+                    validTo: { type: Date },
+                },
+            ],
+            default: undefined,
+        },
     },
     { timestamps: true }
 );

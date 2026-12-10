@@ -71,12 +71,12 @@ const getDashboardMetrics = async (req, res) => {
         .populate('customerId', 'name')
         .sort({ createdAt: -1 })
         .limit(5),
-      Medicine.find({}),
-      Medicine.find({ $expr: { $lte: ['$quantity', '$reorderLevel'] } })
+      Medicine.find({ itemType: { $ne: 'service' } }),
+      Medicine.find({ itemType: { $ne: 'service' }, $expr: { $lte: ['$quantity', '$reorderLevel'] } })
         .populate('supplier', 'supplierName')
         .sort({ quantity: 1 })
         .limit(5),
-      Medicine.find({ expiryDate: { $lte: alertLimit } })
+      Medicine.find({ itemType: { $ne: 'service' }, expiryDate: { $lte: alertLimit } })
         .sort({ expiryDate: 1 })
         .limit(5),
       Customer.countDocuments(),
@@ -438,6 +438,8 @@ const getProfitAnalytics = async (req, res) => {
     let itemSalesRevenue = 0;
     let itemPurchaseCost = 0;
     let costTrackedUnits = 0;
+    let medicineItemRevenue = 0;
+    let serviceItemRevenue = 0;
 
     const medMap = {};
     const catMap = {};
@@ -461,6 +463,11 @@ const getProfitAnalytics = async (req, res) => {
         const lineCost = netQty * unitCost;
         itemSalesRevenue += lineRev;
         itemPurchaseCost += lineCost;
+        if (item.itemType === 'service' || item.medicineId?.itemType === 'service') {
+          serviceItemRevenue += lineRev;
+        } else {
+          medicineItemRevenue += lineRev;
+        }
         if (unitCost > 0) costTrackedUnits += netQty;
 
         if (dateKey) {
@@ -529,6 +536,8 @@ const getProfitAnalytics = async (req, res) => {
 
     res.json({
       totalRevenue,
+      medicineItemRevenue,
+      serviceItemRevenue,
       totalCOGS,
       totalDiscount,
       totalTax,
@@ -832,7 +841,7 @@ const getInventoryValuation = async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const medicines = await Medicine.find({})
+    const medicines = await Medicine.find({ itemType: { $ne: 'service' } })
       .populate('supplier', 'supplierName')
       .sort({ name: 1 })
       .lean();
@@ -1123,6 +1132,218 @@ const getReturnsAudit = async (req, res) => {
   }
 };
 
+// @desc    Get Lab Tests & Checkups report, readings register & breakdown
+// @route   GET /api/reports/lab-tests
+// @access  Private
+const getLabTestReport = async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const filter = { status: { $ne: 'cancelled' } };
+
+    if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        filter.createdAt.$gte = start;
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filter.createdAt.$lte = end;
+      }
+    }
+
+    const sales = await Sale.find(filter)
+      .populate('customerId', 'name phone')
+      .populate('items.medicineId', 'itemType sampleType normalRange purchasePrice')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const register = [];
+    const testMap = {};
+    let totalTests = 0;
+    let totalRevenue = 0;
+    let totalCost = 0;
+    let pendingCount = 0;
+    let sampleCollectedCount = 0;
+    let completedCount = 0;
+
+    sales.forEach((sale) => {
+      (sale.items || []).forEach((item) => {
+        const isService = item.itemType === 'service' || item.medicineId?.itemType === 'service';
+        if (!isService) return;
+        const netQty = Math.max(0, Number(item.quantity || 0) - Number(item.returnedQuantity || 0));
+        if (netQty <= 0) return;
+
+        const unitPrice = Number(item.price || 0);
+        const unitCost = Number(item.medicineId?.purchasePrice || 0);
+        const lineRev = netQty * unitPrice;
+        const lineCost = netQty * unitCost;
+        const status = item.testStatus || 'pending';
+        const testName = item.medicineName || 'Lab Test';
+        const sampleType = item.sampleType || item.medicineId?.sampleType || 'Checkup';
+        const normalRange = item.normalRange || item.medicineId?.normalRange || '';
+
+        totalTests += netQty;
+        totalRevenue += lineRev;
+        totalCost += lineCost;
+        if (status === 'completed') completedCount += 1;
+        else if (status === 'sample_collected') sampleCollectedCount += 1;
+        else pendingCount += 1;
+
+        if (!testMap[testName]) {
+          testMap[testName] = { name: testName, sampleType, count: 0, revenue: 0 };
+        }
+        testMap[testName].count += netQty;
+        testMap[testName].revenue += lineRev;
+
+        register.push({
+          saleId: sale._id,
+          itemId: item._id,
+          billNumber: sale.billNumber,
+          date: sale.createdAt,
+          customerName: sale.customerName || sale.customerId?.name || 'Walk-in Patient',
+          customerPhone: sale.customerPhone || sale.customerId?.phone || '',
+          testName,
+          sampleType,
+          normalRange,
+          testStatus: status,
+          testResult: item.testResult || '',
+          reportedAt: item.reportedAt || null,
+          quantity: netQty,
+          price: Number(lineRev.toFixed(2)),
+        });
+      });
+    });
+
+    const testBreakdown = Object.values(testMap).sort((a, b) => b.revenue - a.revenue);
+
+    res.json({
+      summary: {
+        totalTests,
+        totalRevenue: Number(totalRevenue.toFixed(2)),
+        totalCost: Number(totalCost.toFixed(2)),
+        netProfit: Number((totalRevenue - totalCost).toFixed(2)),
+        pendingCount,
+        sampleCollectedCount,
+        completedCount,
+      },
+      testBreakdown,
+      register,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get Customer Insights, Retention & VIP Spend report
+// @route   GET /api/reports/customers
+// @access  Private
+const getCustomerAnalytics = async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const saleFilter = { status: 'completed' };
+
+    if (startDate || endDate) {
+      saleFilter.createdAt = {};
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        saleFilter.createdAt.$gte = start;
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        saleFilter.createdAt.$lte = end;
+      }
+    }
+
+    const [customers, sales] = await Promise.all([
+      Customer.find({}).lean(),
+      Sale.find(saleFilter).sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const custStats = {};
+    customers.forEach((c) => {
+      custStats[String(c._id)] = {
+        _id: c._id,
+        name: c.name || 'Customer',
+        phone: c.phone || '',
+        email: c.email || '',
+        chronicCondition: c.chronicCondition || '',
+        refillCycleDays: c.refillCycleDays || 30,
+        ordersCount: 0,
+        totalSpent: 0,
+        totalDiscount: 0,
+        lastVisit: null,
+      };
+    });
+
+    let walkInRevenue = 0;
+    let walkInOrders = 0;
+
+    sales.forEach((s) => {
+      const amt = Number(s.totalAmount || 0);
+      const disc = Number(s.discount || 0);
+      const cid = s.customerId ? String(s.customerId) : null;
+      if (cid && custStats[cid]) {
+        custStats[cid].ordersCount += 1;
+        custStats[cid].totalSpent += amt;
+        custStats[cid].totalDiscount += disc;
+        if (!custStats[cid].lastVisit || new Date(s.createdAt) > new Date(custStats[cid].lastVisit)) {
+          custStats[cid].lastVisit = s.createdAt;
+        }
+      } else {
+        walkInOrders += 1;
+        walkInRevenue += amt;
+      }
+    });
+
+    const customerLedger = Object.values(custStats)
+      .map((c) => ({
+        ...c,
+        totalSpent: Number(c.totalSpent.toFixed(2)),
+        totalDiscount: Number(c.totalDiscount.toFixed(2)),
+        avgOrderValue: c.ordersCount > 0 ? Number((c.totalSpent / c.ordersCount).toFixed(2)) : 0,
+      }))
+      .sort((a, b) => b.totalSpent - a.totalSpent || b.ordersCount - a.ordersCount);
+
+    const activeBuyers = customerLedger.filter((c) => c.ordersCount > 0);
+    const repeatBuyersList = activeBuyers.filter((c) => c.ordersCount >= 2);
+    const oneTimeList = activeBuyers.filter((c) => c.ordersCount === 1);
+
+    const repeatRevenue = repeatBuyersList.reduce((sum, c) => sum + c.totalSpent, 0);
+    const oneTimeRevenue = oneTimeList.reduce((sum, c) => sum + c.totalSpent, 0);
+    const totalLinkedRevenue = repeatRevenue + oneTimeRevenue;
+    const avgSpendPerBuyer = activeBuyers.length > 0 ? totalLinkedRevenue / activeBuyers.length : 0;
+    const retentionRatePct =
+      activeBuyers.length > 0 ? Number(((repeatBuyersList.length / activeBuyers.length) * 100).toFixed(1)) : 0;
+
+    const topCustomer = customerLedger[0] || null;
+
+    res.json({
+      summary: {
+        totalCustomers: customers.length,
+        activeBuyers: activeBuyers.length,
+        repeatBuyers: repeatBuyersList.length,
+        retentionRatePct,
+        repeatRevenue: Number(repeatRevenue.toFixed(2)),
+        oneTimeRevenue: Number(oneTimeRevenue.toFixed(2)),
+        walkInRevenue: Number(walkInRevenue.toFixed(2)),
+        walkInOrders,
+        avgSpendPerBuyer: Number(avgSpendPerBuyer.toFixed(2)),
+        topCustomerName: topCustomer?.ordersCount > 0 ? topCustomer.name : '-',
+        topCustomerSpend: topCustomer?.ordersCount > 0 ? topCustomer.totalSpent : 0,
+      },
+      topCustomers: customerLedger.filter((c) => c.ordersCount > 0).slice(0, 10),
+      customerLedger,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getDashboardMetrics,
   getDailyRevenue,
@@ -1135,4 +1356,6 @@ module.exports = {
   getInventoryValuation,
   getStaffPerformance,
   getReturnsAudit,
+  getLabTestReport,
+  getCustomerAnalytics,
 };

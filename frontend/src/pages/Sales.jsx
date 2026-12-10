@@ -34,14 +34,84 @@ export default function Sales() {
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
     const [success, setSuccess] = useState('')
-    const [search, setSearch] = useState('')
+    const [searchParams] = useSearchParams()
+    const urlSearch = searchParams.get('search') || ''
+    const [search, setSearch] = useState(urlSearch)
     const [statusFilter, setStatusFilter] = useState('')
     const [paymentFilter, setPaymentFilter] = useState('')
-    const [searchParams] = useSearchParams()
     const todayParam = searchParams.get('today') === 'true'
     const todayStr = new Date().toISOString().split('T')[0]
     const [startDate, setStartDate] = useState(todayParam ? todayStr : '')
     const [endDate, setEndDate] = useState(todayParam ? todayStr : '')
+    const [testModalSale, setTestModalSale] = useState(null)
+    const [testResultsForm, setTestResultsForm] = useState([])
+    const [savingTests, setSavingTests] = useState(false)
+
+    const hasServiceItems = (sale) =>
+        Boolean(settings?.labTestsEnabled) &&
+        (sale?.items || []).some((i) => i.itemType === 'service' || i.medicineId?.itemType === 'service')
+
+    const openTestResultsModal = (sale) => {
+        const serviceItems = (sale.items || []).filter(
+            (i) => i.itemType === 'service' || i.medicineId?.itemType === 'service'
+        )
+        setTestResultsForm(
+            serviceItems.map((i) => ({
+                itemId: i._id,
+                name: i.medicineName || i.medicineId?.name || 'Lab Test',
+                sampleType: i.sampleType || i.medicineId?.sampleType || '',
+                normalRange: i.normalRange || i.medicineId?.normalRange || '',
+                testStatus: i.testStatus || 'pending',
+                testResult: i.testResult || '',
+            }))
+        )
+        setTestModalSale(sale)
+    }
+
+    const handleSaveTestResults = async (e) => {
+        e.preventDefault()
+        if (!testModalSale) return
+        try {
+            setSavingTests(true)
+            const response = await saleAPI.updateTestResults(
+                testModalSale._id,
+                testResultsForm.map(({ itemId, testStatus, testResult }) => ({ itemId, testStatus, testResult }))
+            )
+            const updated = response.data
+            setSales((prev) => prev.map((s) => (s._id === updated._id ? updated : s)))
+            setTestModalSale(null)
+            toast.success('Lab test readings updated')
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to update test readings')
+        } finally {
+            setSavingTests(false)
+        }
+    }
+
+    const shareTestResultsOnWhatsApp = () => {
+        if (!testModalSale) return
+        const phone = String(testModalSale.customerPhone || testModalSale.customerId?.phone || '').replace(/\D/g, '')
+        const lines = [
+            `*${settings?.pharmacyName || 'MedCare Plus Pharmacy'}* — Lab / Checkup Report`,
+            `Bill: ${testModalSale.billNumber} • Patient: ${testModalSale.customerName || testModalSale.customerId?.name || 'Patient'}`,
+            '',
+            ...testResultsForm.map(
+                (t) =>
+                    `• *${t.name}*: ${t.testResult || 'Pending'} (${
+                        t.testStatus === 'completed'
+                            ? 'Report Ready'
+                            : t.testStatus === 'sample_collected'
+                              ? 'Sample Collected'
+                              : 'Pending'
+                    })${t.normalRange ? ` [Ref: ${t.normalRange}]` : ''}`
+            ),
+        ]
+        const text = encodeURIComponent(lines.join('\n'))
+        const url = phone
+            ? `https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${text}`
+            : `https://wa.me/?text=${text}`
+        window.open(url, '_blank', 'noopener,noreferrer')
+    }
 
     useEffect(() => {
         if (todayParam) {
@@ -504,6 +574,11 @@ export default function Sales() {
                                                     {sale.status === 'completed' && Number(sale.refundedAmount || 0) > 0 && (
                                                         <span className="badge badge-warning">Partial Return</span>
                                                     )}
+                                                    {hasServiceItems(sale) && (
+                                                        <span className="badge bg-sky-50 text-sky-700 border border-sky-200">
+                                                            Lab Tests
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </td>
                                             <td className="py-2.5 px-3 text-center whitespace-nowrap">
@@ -515,6 +590,15 @@ export default function Sales() {
                                                     >
                                                         View
                                                     </button>
+                                                    {hasServiceItems(sale) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openTestResultsModal(sale)}
+                                                            className="text-sky-700 hover:text-sky-900 text-xs font-semibold"
+                                                        >
+                                                            Readings
+                                                        </button>
+                                                    )}
                                                     <button
                                                         type="button"
                                                         onClick={() => printThermalReceipt(sale, settings)}
@@ -718,12 +802,23 @@ export default function Sales() {
                                     {selectedSale.items?.map((item, idx) => (
                                         <tr key={idx} className="border-t border-slate-100">
                                             <td className="py-2.5 px-3 font-medium">
-                                                {item.medicineName}
-                                                {Number(item.returnedQuantity || 0) > 0 && (
-                                                    <span className="badge badge-warning ml-1.5 text-[10px]">
-                                                        Returned: {item.returnedQuantity}
-                                                    </span>
-                                                )}
+                                                <div className="flex items-center gap-2">
+                                                    {item.medicineId?.imageUrl && (
+                                                        <img
+                                                            src={resolveMediaUrl(item.medicineId.imageUrl)}
+                                                            alt={item.medicineName}
+                                                            className="h-7 w-7 rounded-md object-cover border border-slate-200 bg-white shrink-0"
+                                                        />
+                                                    )}
+                                                    <div>
+                                                        <span>{item.medicineName}</span>
+                                                        {Number(item.returnedQuantity || 0) > 0 && (
+                                                            <span className="badge badge-warning ml-1.5 text-[10px]">
+                                                                Returned: {item.returnedQuantity}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
                                             </td>
                                             <td className="py-2.5 px-3 text-right font-mono">{item.quantity}</td>
                                             <td className="py-2.5 px-3 text-right font-mono">{formatCurrency(item.price)}</td>
@@ -937,6 +1032,96 @@ export default function Sales() {
                             <button type="submit" disabled={returning} className="btn-warning">
                                 {returning ? 'Processing...' : 'Process Return'}
                             </button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
+
+            <Modal
+                open={Boolean(testModalSale)}
+                onClose={() => setTestModalSale(null)}
+                maxWidth="max-w-2xl"
+                eyebrow="Diagnostics & Vitals"
+                title={`Test Readings — ${testModalSale?.billNumber || ''}`}
+            >
+                {testModalSale && (
+                    <form onSubmit={handleSaveTestResults} className="space-y-3">
+                        <div className="text-xs text-slate-600 flex flex-wrap justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                            <span>
+                                Patient:{' '}
+                                <strong className="text-slate-900">
+                                    {testModalSale.customerName || testModalSale.customerId?.name || 'Walk-in Patient'}
+                                </strong>
+                            </span>
+                            {(testModalSale.customerPhone || testModalSale.customerId?.phone) && (
+                                <span className="font-mono">
+                                    {testModalSale.customerPhone || testModalSale.customerId?.phone}
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="space-y-2.5">
+                            {testResultsForm.map((t, idx) => (
+                                <div key={t.itemId} className="border border-slate-200 rounded-xl p-3 space-y-2 bg-white">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <p className="text-sm font-semibold text-slate-900">{t.name}</p>
+                                            <p className="text-[11px] text-slate-500">
+                                                {[t.sampleType && `Sample: ${t.sampleType}`, t.normalRange && `Ref: ${t.normalRange}`]
+                                                    .filter(Boolean)
+                                                    .join(' • ') || 'Diagnostic Checkup'}
+                                            </p>
+                                        </div>
+                                        <select
+                                            value={t.testStatus}
+                                            onChange={(e) => {
+                                                const val = e.target.value
+                                                setTestResultsForm((prev) =>
+                                                    prev.map((row, i) => (i === idx ? { ...row, testStatus: val } : row))
+                                                )
+                                            }}
+                                            className="input-field w-44 text-xs"
+                                        >
+                                            <option value="pending">Pending</option>
+                                            <option value="sample_collected">Sample Collected</option>
+                                            <option value="completed">Report Ready</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="field-label mb-1">Observed Reading / Result</label>
+                                        <input
+                                            type="text"
+                                            placeholder="e.g. BP: 120/80 mmHg, TSH: 2.8 mIU/L, Sugar: 108 mg/dL"
+                                            value={t.testResult}
+                                            onChange={(e) => {
+                                                const val = e.target.value
+                                                setTestResultsForm((prev) =>
+                                                    prev.map((row, i) => (i === idx ? { ...row, testResult: val } : row))
+                                                )
+                                            }}
+                                            className="input-field"
+                                        />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-slate-100">
+                            <button
+                                type="button"
+                                onClick={shareTestResultsOnWhatsApp}
+                                className="btn-secondary text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                            >
+                                Send Result on WhatsApp
+                            </button>
+                            <div className="flex gap-2">
+                                <button type="button" onClick={() => setTestModalSale(null)} className="btn-secondary">
+                                    Close
+                                </button>
+                                <button type="submit" disabled={savingTests} className="btn-primary">
+                                    {savingTests ? 'Saving...' : 'Save Readings'}
+                                </button>
+                            </div>
                         </div>
                     </form>
                 )}

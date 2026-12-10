@@ -7,6 +7,7 @@ const {
     getTodaysSales,
     cancelSale,
     returnSaleItems,
+    updateSaleTestResults,
     downloadInvoicePDF,
     sendInvoiceViaEmail,
     syncBillCounter,
@@ -19,6 +20,7 @@ router.route('/').get(protect, getSales).post(protect, createSale);
 router.route('/:id').get(protect, getSaleById);
 router.put('/:id/cancel', protect, admin, cancelSale);
 router.put('/:id/return', protect, returnSaleItems);
+router.patch('/:id/test-results', protect, updateSaleTestResults);
 router.get('/:id/download-pdf', protect, downloadInvoicePDF);
 router.post('/:id/send-email', protect, sendInvoiceViaEmail);
 

@@ -7,6 +7,26 @@ const Sale = require('../models/Sale');
 const StockAdjustment = require('../models/StockAdjustment');
 const User = require('../models/User');
 
+const DEFAULT_LAB_TEST_PRESETS = [
+    { name: 'BP Checkup', category: 'Vitals & Checkup', sampleType: 'Vitals', turnaroundTime: 'Instant', normalRange: '120/80 mmHg', price: 50, isCombo: false },
+    { name: 'Blood Sugar (Random / Glucometer)', category: 'Vitals & Checkup', sampleType: 'Blood', turnaroundTime: 'Instant', normalRange: '70 - 140 mg/dL', price: 80, isCombo: false },
+    { name: 'Pulse Oximeter (SpO2 + Pulse)', category: 'Vitals & Checkup', sampleType: 'Vitals', turnaroundTime: 'Instant', normalRange: '95 - 100% SpO2', price: 30, isCombo: false },
+    { name: 'Nebulization Service', category: 'Vitals & Checkup', sampleType: 'Other', turnaroundTime: 'Instant', normalRange: '10–15 min session', price: 60, isCombo: false },
+    { name: 'CBC (Complete Blood Count)', category: 'Blood & Pathology', sampleType: 'Blood', turnaroundTime: 'Same Day', normalRange: 'Hb: 12-16 g/dL, WBC: 4k-11k', price: 300, isCombo: false },
+    { name: 'Thyroid Profile (T3, T4, TSH)', category: 'Blood & Pathology', sampleType: 'Blood', turnaroundTime: '24 Hours', normalRange: 'TSH: 0.4 - 4.0 mIU/L', price: 450, isCombo: false },
+    { name: 'HbA1c (3-Month Diabetes)', category: 'Blood & Pathology', sampleType: 'Blood', turnaroundTime: 'Same Day', normalRange: '< 5.7% Normal', price: 450, isCombo: false },
+    { name: 'Urine Routine & Microscopy', category: 'Urine & Stool', sampleType: 'Urine', turnaroundTime: 'Same Day', normalRange: 'pH: 4.5-8.0, Sugar/Alb: Nil', price: 150, isCombo: false },
+    { name: 'Lipid Profile (Cholesterol)', category: 'Blood & Pathology', sampleType: 'Blood', turnaroundTime: '24 Hours', normalRange: 'Total Chol < 200 mg/dL', price: 500, isCombo: false },
+    { name: 'LFT (Liver Function Test)', category: 'Blood & Pathology', sampleType: 'Blood', turnaroundTime: '24 Hours', normalRange: 'SGOT/SGPT < 40 U/L', price: 550, isCombo: false },
+    { name: 'KFT (Kidney Function Test)', category: 'Blood & Pathology', sampleType: 'Blood', turnaroundTime: '24 Hours', normalRange: 'Creatinine: 0.6 - 1.2 mg/dL', price: 500, isCombo: false },
+    { name: 'Typhoid (Widal Test)', category: 'Fever & Rapid Kit', sampleType: 'Blood', turnaroundTime: 'Same Day', normalRange: 'Negative (< 1:80)', price: 250, isCombo: false },
+    { name: 'Dengue NS1 Antigen', category: 'Fever & Rapid Kit', sampleType: 'Blood', turnaroundTime: 'Same Day', normalRange: 'Negative', price: 600, isCombo: false },
+    { name: 'Pregnancy Test (Urine HCG)', category: 'Urine & Stool', sampleType: 'Urine', turnaroundTime: 'Instant', normalRange: 'Negative / Positive', price: 80, isCombo: false },
+    { name: 'Basic Fever Panel (Combo)', category: 'Health Packages', sampleType: 'Blood', turnaroundTime: 'Same Day', normalRange: 'CBC + Malaria + Typhoid (Widal) + Dengue NS1', description: 'Includes: CBC, Malaria, Typhoid (Widal), Dengue NS1', price: 999, isCombo: true },
+    { name: 'Diabetes Care Package (Combo)', category: 'Health Packages', sampleType: 'Blood', turnaroundTime: 'Same Day', normalRange: 'FBS + PPBS + HbA1c + KFT + Urine Microalbumin', description: 'Includes: FBS, PPBS, HbA1c, KFT, Urine Microalbumin', price: 1199, isCombo: true },
+    { name: 'Full Body Checkup (Combo)', category: 'Health Packages', sampleType: 'Blood', turnaroundTime: '24 Hours', normalRange: 'CBC + LFT + KFT + Lipid + Thyroid + Blood Sugar', description: 'Includes: CBC, LFT, KFT, Lipid Profile, Thyroid, Blood Sugar', price: 1699, isCombo: true },
+];
+
 // @desc    Get settings
 // @route   GET /api/settings
 // @access  Private
@@ -14,7 +34,13 @@ const getSettings = async (req, res) => {
     try {
         let settings = await Settings.findOne();
         if (!settings) {
-            settings = await Settings.create({ pharmacyName: 'My Pharmacy' });
+            settings = await Settings.create({
+                pharmacyName: 'My Pharmacy',
+                labTestPresets: DEFAULT_LAB_TEST_PRESETS,
+            });
+        } else if (!Array.isArray(settings.labTestPresets) || settings.labTestPresets.length === 0) {
+            settings.labTestPresets = DEFAULT_LAB_TEST_PRESETS;
+            await settings.save();
         }
         res.json(settings);
     } catch (error) {

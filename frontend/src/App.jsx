@@ -12,6 +12,7 @@ const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
 const ResetPassword = lazy(() => import('./pages/ResetPassword'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Medicines = lazy(() => import('./pages/Medicines'))
+const LabTests = lazy(() => import('./pages/LabTests'))
 const Categories = lazy(() => import('./pages/Categories'))
 const POSBilling = lazy(() => import('./pages/POSBilling'))
 const Sales = lazy(() => import('./pages/Sales'))
@@ -99,6 +100,16 @@ function AppContent() {
                     <ProtectedRoute>
                         <Layout>
                             <Medicines />
+                        </Layout>
+                    </ProtectedRoute>
+                }
+            />
+            <Route
+                path="/lab-tests"
+                element={
+                    <ProtectedRoute>
+                        <Layout>
+                            <LabTests />
                         </Layout>
                     </ProtectedRoute>
                 }

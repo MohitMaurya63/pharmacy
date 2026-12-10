@@ -19,6 +19,11 @@ const Icon = {
             <path strokeLinecap="round" strokeLinejoin="round" d="M9 14l2 2 4-4m-6-8h8a2 2 0 012 2v14l-3-2-3 2-3-2-3 2V6a2 2 0 012-2z" />
         </svg>
     ),
+    lab: (
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 3h6m-5 0v5.5L5.2 17.4A2 2 0 007 20h10a2 2 0 001.8-2.6L14 8.5V3" />
+        </svg>
+    ),
     medicines: (
         <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9">
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 3h12v6H6z" />
@@ -77,6 +82,7 @@ const MENU_GROUPS = [
             { path: '/', label: 'Dashboard', icon: Icon.dashboard, roles: ['admin', 'staff'] },
             { path: '/pos', label: 'POS Billing', icon: Icon.pos, roles: ['admin', 'staff'] },
             { path: '/sales', label: 'Sales & Invoices', icon: Icon.sales, roles: ['admin', 'staff'] },
+            { path: '/lab-tests', label: 'Lab & Checkups', icon: Icon.lab, roles: ['admin', 'staff'], requiresLabEnabled: true },
         ],
     },
     {
@@ -118,7 +124,11 @@ export default function Sidebar({ collapsed, mobileOpen, onClose, onToggleCollap
 
     const visibleGroups = MENU_GROUPS.map((group) => ({
         ...group,
-        items: group.items.filter((item) => item.roles.includes(user?.role)),
+        items: group.items.filter(
+            (item) =>
+                item.roles.includes(user?.role) &&
+                (!item.requiresLabEnabled || Boolean(settings?.labTestsEnabled))
+        ),
     })).filter((group) => group.items.length > 0)
 
     const opening = settings?.businessHours?.opening || '09:00'

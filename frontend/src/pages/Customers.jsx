@@ -867,6 +867,76 @@ export default function Customers() {
                                             No orders recorded yet.
                                         </p>
                                     )}
+
+                                    {(() => {
+                                        const labEntries = (customerHistory?.sales || [])
+                                            .filter((s) => s.status !== 'cancelled')
+                                            .flatMap((s) =>
+                                                (s.items || [])
+                                                    .filter((i) => i.itemType === 'service' || i.medicineId?.itemType === 'service')
+                                                    .map((i) => ({
+                                                        id: `${s._id}-${i._id}`,
+                                                        billNumber: s.billNumber,
+                                                        date: s.createdAt,
+                                                        name: i.medicineName || 'Lab Test',
+                                                        status: i.testStatus || 'pending',
+                                                        result: i.testResult || '',
+                                                        normalRange: i.normalRange || '',
+                                                    }))
+                                            )
+                                        if (!settings?.labTestsEnabled || labEntries.length === 0) return null
+                                        return (
+                                            <div className="pt-2">
+                                                <h4 className="section-title text-sm text-slate-900 mb-2">
+                                                    Lab &amp; Vitals History ({labEntries.length})
+                                                </h4>
+                                                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-40 overflow-y-auto">
+                                                    <table className="w-full text-xs">
+                                                        <thead>
+                                                            <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                                                                <th className="text-left py-2 px-3">Date</th>
+                                                                <th className="text-left py-2 px-3">Test</th>
+                                                                <th className="text-left py-2 px-3">Reading / Result</th>
+                                                                <th className="text-left py-2 px-3">Status</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {labEntries.map((entry) => (
+                                                                <tr key={entry.id} className="border-b border-slate-100 last:border-b-0">
+                                                                    <td className="py-1.5 px-3 text-slate-500 whitespace-nowrap">
+                                                                        {new Date(entry.date).toLocaleDateString()}
+                                                                    </td>
+                                                                    <td className="py-1.5 px-3 font-semibold text-slate-800">
+                                                                        {entry.name}
+                                                                    </td>
+                                                                    <td className="py-1.5 px-3 font-mono text-slate-800">
+                                                                        {entry.result || <span className="text-slate-400 font-sans">Pending</span>}
+                                                                    </td>
+                                                                    <td className="py-1.5 px-3 whitespace-nowrap">
+                                                                        <span
+                                                                            className={`badge text-[10px] ${
+                                                                                entry.status === 'completed'
+                                                                                    ? 'badge-success'
+                                                                                    : entry.status === 'sample_collected'
+                                                                                      ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                                                                      : 'badge-warning'
+                                                                            }`}
+                                                                        >
+                                                                            {entry.status === 'completed'
+                                                                                ? 'Report Ready'
+                                                                                : entry.status === 'sample_collected'
+                                                                                  ? 'Sample Taken'
+                                                                                  : 'Pending'}
+                                                                        </span>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        )
+                                    })()}
                                 </div>
                             ) : (
                                 <p className="text-xs text-slate-400">Unable to load purchase history.</p>

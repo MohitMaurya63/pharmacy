@@ -1063,7 +1063,16 @@ export default function Purchases() {
                                                     className="border-t border-slate-100"
                                                 >
                                                     <td className="py-2.5 px-3 font-medium text-slate-800">
-                                                        {item.medicineName || 'N/A'}
+                                                        <div className="flex items-center gap-2">
+                                                            {item.medicineId?.imageUrl && (
+                                                                <img
+                                                                    src={resolveMediaUrl(item.medicineId.imageUrl)}
+                                                                    alt={item.medicineName}
+                                                                    className="h-7 w-7 rounded-md object-cover border border-slate-200 bg-white shrink-0"
+                                                                />
+                                                            )}
+                                                            <span>{item.medicineName || 'N/A'}</span>
+                                                        </div>
                                                     </td>
                                                     <td className="py-2.5 px-3 font-mono text-xs">{item.batchNumber || '-'}</td>
                                                     <td className="py-2.5 px-3 text-right font-mono">{item.quantity}</td>

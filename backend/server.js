@@ -39,6 +39,18 @@ const startServer = async () => {
   }
 
   await connectDB();
+  try {
+    const Medicine = require('./models/Medicine');
+    const indexes = await Medicine.collection.indexes();
+    const legacyIdx = indexes.find((idx) => idx.name === 'batchNumber_1_supplier_1' && !idx.partialFilterExpression);
+    if (legacyIdx) {
+      await Medicine.collection.dropIndex('batchNumber_1_supplier_1');
+      await Medicine.syncIndexes();
+      console.log('Migrated Medicine batchNumber_1_supplier_1 index to partialFilterExpression');
+    }
+  } catch (idxErr) {
+    // Non-fatal if collection does not exist yet
+  }
   await ensureDefaultAdmin();
 
   const app = express();

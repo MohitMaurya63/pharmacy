@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { medicineAPI, supplierAPI, resolveMediaUrl } from '../services/api'
+import { medicineAPI, supplierAPI, settingsAPI, resolveMediaUrl } from '../services/api'
 import { formatCurrency } from '../utils/format'
 import { exportToCSV } from '../utils/csvExport'
 import { printBarcodeSheet } from '../utils/barcodePrint'
@@ -15,12 +15,17 @@ import { TableSkeleton } from '../components/common/Skeleton'
 
 export default function Medicines() {
     const { user } = useAuth()
-    const { settings } = useSettings()
+    const { settings, updateSettings } = useSettings()
     const { toast, confirm } = useUI()
     const [searchParams, setSearchParams] = useSearchParams()
     const isAdmin = user?.role === 'admin'
+    const labTestsEnabled = Boolean(settings?.labTestsEnabled)
 
     const initialForm = {
+        itemType: 'medicine',
+        sampleType: 'Blood',
+        normalRange: '',
+        turnaroundTime: 'Same Day',
         name: '',
         category: '',
         batchNumber: '',
@@ -66,8 +71,23 @@ export default function Medicines() {
     const [importSupplierId, setImportSupplierId] = useState('')
     const [importing, setImporting] = useState(false)
     const [importResult, setImportResult] = useState(null)
+    const [showLabPresets, setShowLabPresets] = useState(false)
+    const [presetRows, setPresetRows] = useState([])
+    const [addingPresets, setAddingPresets] = useState(false)
+    const [showNewPresetForm, setShowNewPresetForm] = useState(false)
+    const [newPreset, setNewPreset] = useState({
+        name: '',
+        category: 'Health Packages',
+        sampleType: 'Blood',
+        turnaroundTime: 'Same Day',
+        normalRange: '',
+        description: '',
+        price: '',
+        isCombo: true,
+    })
     const [formData, setFormData] = useState(initialForm)
     const [searchTerm, setSearchTerm] = useState('')
+    const [itemTypeFilter, setItemTypeFilter] = useState('')
     const [categoryFilter, setCategoryFilter] = useState('')
     const [supplierFilter, setSupplierFilter] = useState('')
     const [stockFilter, setStockFilter] = useState(searchParams.get('filter') || '')
@@ -97,7 +117,7 @@ export default function Medicines() {
             fetchMedicines()
         }, 200)
         return () => clearTimeout(timer)
-    }, [searchTerm, categoryFilter, supplierFilter, stockFilter, page, limit])
+    }, [searchTerm, itemTypeFilter, categoryFilter, supplierFilter, stockFilter, page, limit])
 
     useEffect(() => {
         fetchSuppliers()
@@ -125,7 +145,7 @@ export default function Medicines() {
     const fetchMedicines = async () => {
         try {
             setLoading(true)
-            const params = { page, limit }
+            const params = { page, limit, itemType: 'medicine' }
             if (searchTerm.trim()) params.search = searchTerm.trim()
             if (categoryFilter) params.category = categoryFilter
             if (supplierFilter) params.supplier = supplierFilter
@@ -225,10 +245,128 @@ export default function Medicines() {
         }
     }
 
+    const openLabPresetsModal = async () => {
+        try {
+            const [medRes, settingsRes] = await Promise.all([
+                medicineAPI.getAll({ itemType: 'service', limit: 200 }),
+                Array.isArray(settings?.labTestPresets) && settings.labTestPresets.length > 0
+                    ? Promise.resolve({ data: settings })
+                    : settingsAPI.getSettings(),
+            ])
+            const existingList = Array.isArray(medRes.data?.data) ? medRes.data.data : Array.isArray(medRes.data) ? medRes.data : []
+            const existingNames = new Set(existingList.map((m) => String(m.name || '').trim().toLowerCase()))
+            const dbPresets = Array.isArray(settingsRes.data?.labTestPresets) ? settingsRes.data.labTestPresets : []
+            setPresetRows(
+                dbPresets.map((p) => {
+                    const alreadyAdded = existingNames.has(String(p.name || '').trim().toLowerCase())
+                    return { ...p, fee: String(p.price ?? 0), selected: !alreadyAdded, alreadyAdded }
+                })
+            )
+            setShowNewPresetForm(false)
+            setShowLabPresets(true)
+        } catch {
+            toast.error('Failed to load lab test presets')
+        }
+    }
+
+    const handleSaveNewPresetTemplate = async (e) => {
+        e.preventDefault()
+        if (!newPreset.name.trim()) return
+        try {
+            const nextList = [
+                ...(Array.isArray(settings?.labTestPresets) ? settings.labTestPresets : presetRows.map(({ fee, selected, alreadyAdded, ...rest }) => rest)),
+                {
+                    name: newPreset.name.trim(),
+                    category: newPreset.category.trim() || 'Lab & Checkup',
+                    sampleType: newPreset.sampleType,
+                    turnaroundTime: newPreset.turnaroundTime,
+                    normalRange: newPreset.normalRange.trim(),
+                    description: newPreset.description.trim(),
+                    price: Number(newPreset.price || 0),
+                    isCombo: Boolean(newPreset.isCombo),
+                },
+            ]
+            const updated = await updateSettings({ labTestPresets: nextList })
+            const savedPresets = Array.isArray(updated?.labTestPresets) ? updated.labTestPresets : nextList
+            const addedSet = new Set(presetRows.filter((r) => r.alreadyAdded).map((r) => r.name.toLowerCase()))
+            setPresetRows(
+                savedPresets.map((p) => {
+                    const alreadyAdded = addedSet.has(String(p.name || '').trim().toLowerCase())
+                    return { ...p, fee: String(p.price ?? 0), selected: !alreadyAdded, alreadyAdded }
+                })
+            )
+            setNewPreset({
+                name: '',
+                category: 'Health Packages',
+                sampleType: 'Blood',
+                turnaroundTime: 'Same Day',
+                normalRange: '',
+                description: '',
+                price: '',
+                isCombo: true,
+            })
+            setShowNewPresetForm(false)
+            toast.success('Preset saved to store templates')
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to save preset template')
+        }
+    }
+
+    const handleDeletePresetTemplate = async (presetName) => {
+        try {
+            const nextList = presetRows
+                .filter((r) => r.name !== presetName)
+                .map(({ fee, selected, alreadyAdded, ...rest }) => rest)
+            await updateSettings({ labTestPresets: nextList })
+            setPresetRows((prev) => prev.filter((r) => r.name !== presetName))
+            toast.success('Preset template removed')
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to remove preset')
+        }
+    }
+
+    const handleAddLabPresets = async () => {
+        const toCreate = presetRows.filter((r) => r.selected && !r.alreadyAdded)
+        if (toCreate.length === 0) {
+            toast.error('Select at least one new test to add')
+            return
+        }
+        try {
+            setAddingPresets(true)
+            let created = 0
+            for (const row of toCreate) {
+                await medicineAPI.create({
+                    itemType: 'service',
+                    name: row.name,
+                    category: row.category,
+                    sampleType: row.sampleType,
+                    turnaroundTime: row.turnaroundTime,
+                    normalRange: row.normalRange,
+                    description: row.description || '',
+                    price: Number(row.fee || row.price || 0),
+                    gstRate: 0,
+                })
+                created += 1
+            }
+            toast.success(`Added ${created} lab test${created > 1 ? 's' : ''} to catalog`)
+            setShowLabPresets(false)
+            fetchMedicines()
+            fetchCategories()
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to add lab test presets')
+        } finally {
+            setAddingPresets(false)
+        }
+    }
+
     const handleEditMedicine = (med) => {
         setModalError('')
         setFormData({
             _id: med._id,
+            itemType: med.itemType || 'medicine',
+            sampleType: med.sampleType || 'Blood',
+            normalRange: med.normalRange || '',
+            turnaroundTime: med.turnaroundTime || 'Same Day',
             name: med.name || '',
             category: med.category || '',
             batchNumber: med.batchNumber || '',
@@ -558,8 +696,16 @@ export default function Medicines() {
                 open={showForm && isAdmin}
                 onClose={closeForm}
                 maxWidth="max-w-5xl"
-                eyebrow="Inventory"
-                title={formData._id ? 'Edit Medicine' : 'Add Medicine'}
+                eyebrow={formData.itemType === 'service' ? 'Diagnostics & Checkup' : 'Inventory'}
+                title={
+                    formData._id
+                        ? formData.itemType === 'service'
+                            ? 'Edit Lab Test / Checkup'
+                            : 'Edit Medicine'
+                        : formData.itemType === 'service'
+                          ? 'Add Lab Test / Checkup'
+                          : 'Add Medicine'
+                }
             >
                 {modalError && (
                     <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded-lg text-xs">
@@ -567,11 +713,179 @@ export default function Medicines() {
                     </div>
                 )}
                 <form onSubmit={handleSubmit} className="space-y-2.5">
+                    {labTestsEnabled && (
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 gap-1">
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setFormData((prev) => ({
+                                        ...prev,
+                                        itemType: 'medicine',
+                                        gstRate: prev._id ? prev.gstRate : String(settings?.defaultGSTRate ?? 18),
+                                    }))
+                                }
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                                    formData.itemType !== 'service'
+                                        ? 'bg-white text-teal-800 shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Medicine (Stocked Batch)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setFormData((prev) => ({
+                                        ...prev,
+                                        itemType: 'service',
+                                        category: prev.category || 'Lab & Checkup',
+                                        gstRate: prev._id ? prev.gstRate : '0',
+                                    }))
+                                }
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                                    formData.itemType === 'service'
+                                        ? 'bg-white text-sky-800 shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Lab Test / Checkup (No Stock / No Expiry)
+                            </button>
+                        </div>
+                    )}
                     <datalist id="medicine-category-options">
                         {categories.map((cat) => (
                             <option key={cat} value={cat} />
                         ))}
                     </datalist>
+
+                    {formData.itemType === 'service' ? (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/30 p-3 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <p className="field-label text-sky-800">Diagnostic Test / Checkup Details</p>
+                                <span className="text-[11px] text-slate-500">No batch, expiry or stock required</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                                <div className="sm:col-span-2">
+                                    <label className="field-label mb-1">Test / Checkup Name *</label>
+                                    <input
+                                        type="text"
+                                        name="name"
+                                        placeholder="e.g. BP Checkup, Thyroid Profile (T3/T4/TSH), Urine Routine"
+                                        value={formData.name}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">Category *</label>
+                                    <input
+                                        type="text"
+                                        name="category"
+                                        list="medicine-category-options"
+                                        placeholder="e.g. Lab & Checkup"
+                                        value={formData.category}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">Sample / Checkup Type</label>
+                                    <select
+                                        name="sampleType"
+                                        value={formData.sampleType}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                    >
+                                        <option value="Blood">Blood Sample</option>
+                                        <option value="Urine">Urine Sample</option>
+                                        <option value="Vitals">BP / Vitals Check</option>
+                                        <option value="Swab">Swab / Culture</option>
+                                        <option value="Other">Other Service</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">Test Fee (Selling Price) *</label>
+                                    <input
+                                        type="number"
+                                        name="price"
+                                        placeholder="0.00"
+                                        value={formData.price}
+                                        onChange={handleChange}
+                                        className="input-field font-mono"
+                                        min="0"
+                                        step="0.01"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">Lab Partner Cost (Optional)</label>
+                                    <input
+                                        type="number"
+                                        name="purchasePrice"
+                                        placeholder="0.00"
+                                        value={formData.purchasePrice}
+                                        onChange={handleChange}
+                                        className="input-field font-mono"
+                                        min="0"
+                                        step="0.01"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">GST Rate % (Default 0%)</label>
+                                    <input
+                                        type="number"
+                                        name="gstRate"
+                                        placeholder="0"
+                                        value={formData.gstRate}
+                                        onChange={handleChange}
+                                        className="input-field font-mono"
+                                        min="0"
+                                        max="100"
+                                        step="0.01"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">Report Time</label>
+                                    <select
+                                        name="turnaroundTime"
+                                        value={formData.turnaroundTime}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                    >
+                                        <option value="Instant">Instant (2–5 mins)</option>
+                                        <option value="Same Day">Same Day</option>
+                                        <option value="24 Hours">24 Hours</option>
+                                        <option value="48 Hours">48 Hours</option>
+                                    </select>
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label className="field-label mb-1">Normal Reference Range</label>
+                                    <input
+                                        type="text"
+                                        name="normalRange"
+                                        placeholder="e.g. 120/80 mmHg or TSH: 0.4–4.0 mIU/L"
+                                        value={formData.normalRange}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                    />
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label className="field-label mb-1">Preparation / Notes</label>
+                                    <input
+                                        type="text"
+                                        name="description"
+                                        placeholder="e.g. Fasting 8–10 hrs required"
+                                        value={formData.description}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
 
                     {/* Section 1: Identity & Pack Photo */}
                     <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-2.5 space-y-2">
@@ -909,13 +1223,23 @@ export default function Medicines() {
                             />
                         </div>
                     </div>
+                        </>
+                    )}
 
                     <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                         <button type="button" onClick={closeForm} className="btn-secondary">
                             Cancel
                         </button>
                         <button type="submit" disabled={submitting} className="btn-primary">
-                            {submitting ? 'Saving...' : formData._id ? 'Update Medicine' : 'Save Medicine'}
+                            {submitting
+                                ? 'Saving...'
+                                : formData._id
+                                  ? formData.itemType === 'service'
+                                      ? 'Update Lab Test'
+                                      : 'Update Medicine'
+                                  : formData.itemType === 'service'
+                                    ? 'Save Lab Test'
+                                    : 'Save Medicine'}
                         </button>
                     </div>
                 </form>
@@ -973,11 +1297,12 @@ export default function Medicines() {
                         <option value="expiring">Expiring Soon</option>
                         <option value="expired">Expired</option>
                     </select>
-                    {(searchTerm || categoryFilter || supplierFilter || stockFilter) && (
+                    {(searchTerm || itemTypeFilter || categoryFilter || supplierFilter || stockFilter) && (
                         <button
                             type="button"
                             onClick={() => {
                                 setSearchTerm('')
+                                setItemTypeFilter('')
                                 setCategoryFilter('')
                                 setSupplierFilter('')
                                 handleFilterChange('')
@@ -1038,7 +1363,21 @@ export default function Medicines() {
                                                             </span>
                                                         )}
                                                         <div className="min-w-0">
-                                                            <div>{med.name}</div>
+                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                <span>{med.name}</span>
+                                                                {med.itemType === 'service' && (
+                                                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                                                                        Lab Test
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {med.itemType === 'service' && (med.sampleType || med.turnaroundTime) && (
+                                                                <div className="text-[11px] font-normal text-slate-500">
+                                                                    {[med.sampleType && `Sample: ${med.sampleType}`, med.turnaroundTime]
+                                                                        .filter(Boolean)
+                                                                        .join(' • ')}
+                                                                </div>
+                                                            )}
                                                             {med.genericSalt && (
                                                                 <div className="text-[11px] font-normal text-slate-500 truncate max-w-[220px]">
                                                                     {med.genericSalt}
@@ -1060,17 +1399,28 @@ export default function Medicines() {
                                                     </div>
                                                 </td>
                                                 <td className="py-2.5 px-3 text-sm text-slate-600">{med.category}</td>
-                                                <td className="py-2.5 px-3 font-mono text-xs text-slate-500 whitespace-nowrap">{med.batchNumber}</td>
+                                                <td className="py-2.5 px-3 font-mono text-xs text-slate-500 whitespace-nowrap">
+                                                    {med.itemType === 'service' ? 'Service' : med.batchNumber}
+                                                </td>
                                                 <td className="text-right py-2.5 px-3 font-mono tabular-nums text-sm whitespace-nowrap">
                                                     {formatCurrency(med.price)}
                                                 </td>
                                                 <td className="text-right py-2.5 px-3 whitespace-nowrap">
-                                                    <span
-                                                        className={`badge ${med.quantity <= med.reorderLevel ? 'badge-danger' : 'badge-success'
-                                                            }`}
-                                                    >
-                                                        {med.quantity}
-                                                    </span>
+                                                    {med.itemType === 'service' ? (
+                                                        <span
+                                                            className="badge bg-sky-50 text-sky-700 border border-sky-200"
+                                                            title="Service item — always available for POS billing"
+                                                        >
+                                                            Unlimited
+                                                        </span>
+                                                    ) : (
+                                                        <span
+                                                            className={`badge ${med.quantity <= med.reorderLevel ? 'badge-danger' : 'badge-success'
+                                                                }`}
+                                                        >
+                                                            {med.quantity}
+                                                        </span>
+                                                    )}
                                                 </td>
                                                 <td className="text-center py-2.5 px-3 font-mono text-sm whitespace-nowrap">
                                                     {med.gstRate ?? settings?.defaultGSTRate ?? 18}%
@@ -1085,9 +1435,13 @@ export default function Medicines() {
                                                     )}
                                                 </td>
                                                 <td className="py-2.5 px-3 text-sm whitespace-nowrap">
-                                                    <span className={isExpiredDate(med.expiryDate) ? 'text-rose-600 font-semibold' : 'text-slate-600'}>
-                                                        {new Date(med.expiryDate).toLocaleDateString()}
-                                                    </span>
+                                                    {med.itemType === 'service' ? (
+                                                        <span className="text-slate-400 text-xs">No Expiry</span>
+                                                    ) : (
+                                                        <span className={isExpiredDate(med.expiryDate) ? 'text-rose-600 font-semibold' : 'text-slate-600'}>
+                                                            {new Date(med.expiryDate).toLocaleDateString()}
+                                                        </span>
+                                                    )}
                                                 </td>
                                                 <td className="text-center py-2.5 px-3 whitespace-nowrap">
                                                     <div className="inline-flex items-center gap-3">
@@ -1100,13 +1454,15 @@ export default function Medicines() {
                                                         </button>
                                                         {isAdmin && (
                                                             <>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => openAdjustModal(med)}
-                                                                    className="text-amber-700 hover:text-amber-900 text-xs font-semibold"
-                                                                >
-                                                                    Adjust
-                                                                </button>
+                                                                {med.itemType !== 'service' && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => openAdjustModal(med)}
+                                                                        className="text-amber-700 hover:text-amber-900 text-xs font-semibold"
+                                                                    >
+                                                                        Adjust
+                                                                    </button>
+                                                                )}
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleEditMedicine(med)}
@@ -1633,6 +1989,201 @@ export default function Medicines() {
                             className="btn-primary"
                         >
                             {importing ? 'Importing...' : `Import ${importRows.length || ''} Medicines`}
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            <Modal
+                open={showLabPresets && isAdmin}
+                onClose={() => setShowLabPresets(false)}
+                maxWidth="max-w-4xl"
+                eyebrow="Diagnostics & Checkups"
+                title="Quick Add Common Lab Tests & Checkups"
+            >
+                <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-sky-50/60 border border-sky-200 rounded-xl px-3 py-2">
+                        <span>Dynamic store templates (stored in database). Select tests or create a new preset/combo.</span>
+                        <div className="flex items-center gap-3 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setShowNewPresetForm((prev) => !prev)}
+                                className="text-teal-700 font-semibold hover:underline"
+                            >
+                                {showNewPresetForm ? 'Hide Form' : '+ New Preset / Combo'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setPresetRows((prev) =>
+                                        prev.map((r) => (r.alreadyAdded ? r : { ...r, selected: true }))
+                                    )
+                                }
+                                className="text-sky-700 font-semibold hover:underline"
+                            >
+                                Select All
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setPresetRows((prev) => prev.map((r) => ({ ...r, selected: false })))}
+                                className="text-slate-600 font-semibold hover:underline"
+                            >
+                                Clear
+                            </button>
+                        </div>
+                    </div>
+
+                    {showNewPresetForm && (
+                        <form onSubmit={handleSaveNewPresetTemplate} className="border border-teal-200 bg-teal-50/30 rounded-xl p-3 space-y-2 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                <input
+                                    type="text"
+                                    placeholder="Test / Combo Name *"
+                                    value={newPreset.name}
+                                    onChange={(e) => setNewPreset((p) => ({ ...p, name: e.target.value }))}
+                                    className="input-field sm:col-span-2"
+                                    required
+                                />
+                                <input
+                                    type="text"
+                                    placeholder="Category (e.g. Health Packages)"
+                                    value={newPreset.category}
+                                    onChange={(e) => setNewPreset((p) => ({ ...p, category: e.target.value }))}
+                                    className="input-field"
+                                />
+                                <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="Fee (INR) *"
+                                    value={newPreset.price}
+                                    onChange={(e) => setNewPreset((p) => ({ ...p, price: e.target.value }))}
+                                    className="input-field font-mono"
+                                    required
+                                />
+                                <select
+                                    value={newPreset.sampleType}
+                                    onChange={(e) => setNewPreset((p) => ({ ...p, sampleType: e.target.value }))}
+                                    className="input-field"
+                                >
+                                    <option value="Blood">Blood Sample</option>
+                                    <option value="Urine">Urine Sample</option>
+                                    <option value="Vitals">BP / Vitals Check</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                                <select
+                                    value={newPreset.turnaroundTime}
+                                    onChange={(e) => setNewPreset((p) => ({ ...p, turnaroundTime: e.target.value }))}
+                                    className="input-field"
+                                >
+                                    <option value="Instant">Instant</option>
+                                    <option value="Same Day">Same Day</option>
+                                    <option value="24 Hours">24 Hours</option>
+                                </select>
+                                <input
+                                    type="text"
+                                    placeholder="Included tests / Normal range"
+                                    value={newPreset.normalRange}
+                                    onChange={(e) => setNewPreset((p) => ({ ...p, normalRange: e.target.value }))}
+                                    className="input-field sm:col-span-2"
+                                />
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <label className="inline-flex items-center gap-1.5 text-slate-700 font-medium">
+                                    <input
+                                        type="checkbox"
+                                        checked={newPreset.isCombo}
+                                        onChange={(e) => setNewPreset((p) => ({ ...p, isCombo: e.target.checked }))}
+                                        className="accent-teal-600"
+                                    />
+                                    Mark as Combo Health Package
+                                </label>
+                                <button type="submit" className="btn-primary py-1 px-3 text-xs">
+                                    Save Template
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto pr-1">
+                        {presetRows.map((row, idx) => (
+                            <label
+                                key={row.name}
+                                className={`flex items-center justify-between gap-2 border rounded-xl p-2.5 text-xs transition ${
+                                    row.alreadyAdded
+                                        ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                                        : row.selected
+                                          ? 'bg-sky-50/40 border-sky-300 cursor-pointer'
+                                          : 'bg-white border-slate-200 hover:border-slate-300 cursor-pointer'
+                                }`}
+                            >
+                                <div className="flex items-start gap-2 min-w-0">
+                                    <input
+                                        type="checkbox"
+                                        disabled={row.alreadyAdded}
+                                        checked={row.selected}
+                                        onChange={(e) => {
+                                            const checked = e.target.checked
+                                            setPresetRows((prev) =>
+                                                prev.map((item, i) => (i === idx ? { ...item, selected: checked } : item))
+                                            )
+                                        }}
+                                        className="mt-0.5 accent-sky-600"
+                                    />
+                                    <div className="min-w-0">
+                                        <p className="font-semibold text-slate-900 truncate">{row.name}</p>
+                                        <p className="text-[11px] text-slate-500 truncate">
+                                            {row.sampleType} • {row.turnaroundTime}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    {row.alreadyAdded ? (
+                                        <span className="pill bg-slate-200 text-slate-600 text-[10px]">Added</span>
+                                    ) : (
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            value={row.fee}
+                                            onClick={(e) => e.stopPropagation()}
+                                            onChange={(e) => {
+                                                const val = e.target.value
+                                                setPresetRows((prev) =>
+                                                    prev.map((item, i) => (i === idx ? { ...item, fee: val } : item))
+                                                )
+                                            }}
+                                            className="input-field w-20 py-1 px-2 text-right font-mono text-xs"
+                                        />
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.preventDefault()
+                                            e.stopPropagation()
+                                            handleDeletePresetTemplate(row.name)
+                                        }}
+                                        title="Remove template"
+                                        className="text-slate-400 hover:text-rose-600 px-1 text-xs font-bold"
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                            </label>
+                        ))}
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" onClick={() => setShowLabPresets(false)} className="btn-secondary">
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            disabled={addingPresets || presetRows.filter((r) => r.selected && !r.alreadyAdded).length === 0}
+                            onClick={handleAddLabPresets}
+                            className="btn-primary"
+                        >
+                            {addingPresets
+                                ? 'Adding...'
+                                : `Add ${presetRows.filter((r) => r.selected && !r.alreadyAdded).length} Selected Tests`}
                         </button>
                     </div>
                 </div>

@@ -60,6 +60,34 @@ const saleSchema = new mongoose.Schema(
           default: 1,
           min: 1,
         },
+        itemType: {
+          type: String,
+          enum: ['medicine', 'service'],
+          default: 'medicine',
+        },
+        sampleType: {
+          type: String,
+          default: '',
+          trim: true,
+        },
+        normalRange: {
+          type: String,
+          default: '',
+          trim: true,
+        },
+        testStatus: {
+          type: String,
+          enum: ['pending', 'sample_collected', 'completed'],
+          default: 'pending',
+        },
+        testResult: {
+          type: String,
+          default: '',
+          trim: true,
+        },
+        reportedAt: {
+          type: Date,
+        },
         returnedQuantity: {
           type: Number,
           default: 0,
