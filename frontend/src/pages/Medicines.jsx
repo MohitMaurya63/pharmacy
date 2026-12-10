@@ -38,6 +38,9 @@ export default function Medicines() {
         manufacturer: '',
         genericSalt: '',
         scheduleType: 'OTC',
+        packType: 'Strip',
+        unitsPerPack: '1',
+        allowLooseSale: false,
         imageUrl: '',
         description: '',
     }
@@ -243,6 +246,9 @@ export default function Medicines() {
             manufacturer: med.manufacturer || '',
             genericSalt: med.genericSalt || '',
             scheduleType: med.scheduleType || 'OTC',
+            packType: med.packType || 'Strip',
+            unitsPerPack: med.unitsPerPack !== undefined ? String(med.unitsPerPack) : '1',
+            allowLooseSale: Boolean(med.allowLooseSale),
             imageUrl: med.imageUrl || '',
             description: med.description || '',
         })
@@ -771,6 +777,71 @@ export default function Medicines() {
                                     max="100"
                                     step="0.01"
                                 />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+                            <div>
+                                <label className="field-label mb-1">Pack Type</label>
+                                <select
+                                    name="packType"
+                                    value={formData.packType}
+                                    onChange={handleChange}
+                                    className="input-field"
+                                >
+                                    <option value="Strip">Strip</option>
+                                    <option value="Box">Box</option>
+                                    <option value="Bottle">Bottle</option>
+                                    <option value="Tube">Tube</option>
+                                    <option value="Vial">Vial</option>
+                                    <option value="Sachet">Sachet</option>
+                                    <option value="Unit">Unit</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="field-label mb-1">Units / Pack (e.g. 10 tabs)</label>
+                                <input
+                                    type="number"
+                                    name="unitsPerPack"
+                                    min="1"
+                                    step="1"
+                                    value={formData.unitsPerPack}
+                                    onChange={(e) => {
+                                        const val = e.target.value
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            unitsPerPack: val,
+                                            allowLooseSale: Number(val || 1) > 1 ? prev.allowLooseSale : false,
+                                        }))
+                                    }}
+                                    className="input-field font-mono"
+                                />
+                            </div>
+                            <div className="flex items-end">
+                                <label
+                                    className={`w-full flex items-center gap-2 border rounded-xl px-3 py-2 text-xs cursor-pointer transition ${
+                                        Number(formData.unitsPerPack || 1) > 1
+                                            ? 'border-teal-200 bg-teal-50/40 hover:bg-teal-50'
+                                            : 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                                    }`}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        name="allowLooseSale"
+                                        disabled={Number(formData.unitsPerPack || 1) <= 1}
+                                        checked={Boolean(formData.allowLooseSale) && Number(formData.unitsPerPack || 1) > 1}
+                                        onChange={handleChange}
+                                        className="accent-teal-600"
+                                    />
+                                    <span className="min-w-0">
+                                        <span className="font-semibold text-slate-800 block">Allow Loose Sale</span>
+                                        <span className="text-[10px] text-slate-500 block truncate">
+                                            {Number(formData.unitsPerPack || 1) > 1 && Number(formData.price || 0) > 0
+                                                ? `${formatCurrency(Number(formData.price) / Number(formData.unitsPerPack))} / unit`
+                                                : 'Set Units > 1'}
+                                        </span>
+                                    </span>
+                                </label>
                             </div>
                         </div>
                     </div>

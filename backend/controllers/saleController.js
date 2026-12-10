@@ -245,14 +245,30 @@ const createSale = async (req, res) => {
         });
       }
 
-      if (medicine.quantity < qty) {
+      const requestedUnit = item.saleUnit === 'loose' ? 'loose' : 'pack';
+      const unitsPerPack = Math.max(1, Number(medicine.unitsPerPack || 1));
+      const isLoose = requestedUnit === 'loose' && medicine.allowLooseSale && unitsPerPack > 1;
+
+      if (requestedUnit === 'loose' && (!medicine.allowLooseSale || unitsPerPack <= 1)) {
         return res.status(400).json({
-          message: `Insufficient stock for ${medicine.name}. Available: ${medicine.quantity}`,
+          message: `Loose tablet/unit sale is not enabled for ${medicine.name}`,
         });
       }
 
-      const unitPrice = Number(medicine.price);
-      const itemSubtotal = unitPrice * qty;
+      const packQtyRequired = isLoose ? Number((qty / unitsPerPack).toFixed(4)) : qty;
+      if (Number(medicine.quantity) + 1e-6 < packQtyRequired) {
+        const availLoose = Math.floor(Number(medicine.quantity || 0) * unitsPerPack);
+        return res.status(400).json({
+          message: isLoose
+            ? `Insufficient stock for ${medicine.name}. Available: ${availLoose} loose units`
+            : `Insufficient stock for ${medicine.name}. Available: ${medicine.quantity}`,
+        });
+      }
+
+      const unitPrice = isLoose
+        ? Number((Number(medicine.price) / unitsPerPack).toFixed(2))
+        : Number(medicine.price);
+      const itemSubtotal = Number((unitPrice * qty).toFixed(2));
       const gstRate =
         medicine.gstRate !== undefined && medicine.gstRate !== null
           ? Number(medicine.gstRate)
@@ -263,6 +279,10 @@ const createSale = async (req, res) => {
       validatedEntries.push({
         medicine,
         qty,
+        saleUnit: isLoose ? 'loose' : 'pack',
+        packType: medicine.packType || 'Strip',
+        unitsPerPack,
+        packQtyRequired,
         unitPrice,
         itemSubtotal,
         gstRate,
@@ -294,7 +314,10 @@ const createSale = async (req, res) => {
     // Phase 2: Deduct stock
     const processedItems = [];
     for (const entry of validatedEntries) {
-      entry.medicine.quantity -= entry.qty;
+      entry.medicine.quantity = Math.max(
+        0,
+        Number((Number(entry.medicine.quantity || 0) - entry.packQtyRequired).toFixed(4))
+      );
       await entry.medicine.save();
 
       processedItems.push({
@@ -306,6 +329,9 @@ const createSale = async (req, res) => {
         gstRate: entry.gstRate,
         gstAmount: entry.itemGST,
         hsnCode: entry.medicine.hsnCode || '',
+        saleUnit: entry.saleUnit,
+        packType: entry.packType,
+        unitsPerPack: entry.unitsPerPack,
         returnedQuantity: 0,
       });
     }
@@ -420,9 +446,14 @@ const cancelSale = async (req, res) => {
     for (const item of sale.items) {
       const remainingQty = Math.max(0, Number(item.quantity || 0) - Number(item.returnedQuantity || 0));
       if (remainingQty <= 0) continue;
+      const upp = Math.max(1, Number(item.unitsPerPack || 1));
+      const restorePacks =
+        item.saleUnit === 'loose' && upp > 1
+          ? Number((remainingQty / upp).toFixed(4))
+          : remainingQty;
       const medicine = await Medicine.findById(item.medicineId);
       if (medicine) {
-        medicine.quantity += remainingQty;
+        medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
         await medicine.save();
       }
     }
@@ -469,8 +500,10 @@ const returnSaleItems = async (req, res) => {
       if (!reqItem.medicineId || Number.isNaN(qty) || qty < 1) {
         return res.status(400).json({ message: 'Each returned item must have a valid quantity >= 1' });
       }
-      const saleItem = sale.items.find(
-        (it) => String(it.medicineId) === String(reqItem.medicineId)
+      const saleItem = sale.items.find((it) =>
+        reqItem.itemId
+          ? String(it._id) === String(reqItem.itemId)
+          : String(it.medicineId) === String(reqItem.medicineId)
       );
       if (!saleItem) {
         return res.status(400).json({ message: 'Returned item does not belong to this sale' });
@@ -503,9 +536,14 @@ const returnSaleItems = async (req, res) => {
     const returnLogItems = [];
 
     for (const entry of validatedReturns) {
+      const upp = Math.max(1, Number(entry.saleItem.unitsPerPack || 1));
+      const restorePacks =
+        entry.saleItem.saleUnit === 'loose' && upp > 1
+          ? Number((entry.qty / upp).toFixed(4))
+          : entry.qty;
       const medicine = await Medicine.findById(entry.saleItem.medicineId);
       if (medicine) {
-        medicine.quantity += entry.qty;
+        medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
         await medicine.save();
       }
       entry.saleItem.returnedQuantity = Number(entry.saleItem.returnedQuantity || 0) + entry.qty;

@@ -53,6 +53,12 @@ export const printThermalReceipt = (sale, settings = {}) => {
     const itemRowsHtml = items
         .map((item) => {
             const qty = Number(item.quantity || 0)
+            const qtyText =
+                item.saleUnit === 'loose'
+                    ? `${qty} Tab`
+                    : Number(item.unitsPerPack || 1) > 1
+                        ? `${qty} ${escapeHtml(item.packType || 'Strip')}`
+                        : String(qty)
             const price = Number(item.price || 0)
             const amt = Number(item.subtotal ?? qty * price)
             const gstRate = Number(item.gstRate ?? 0)
@@ -69,7 +75,7 @@ export const printThermalReceipt = (sale, settings = {}) => {
                         <div class="item-name">${escapeHtml(item.medicineName || 'Medicine')}</div>
                         ${metaParts.length > 0 ? `<div class="item-meta">${metaParts.join(' • ')}</div>` : ''}
                     </td>
-                    <td class="col-qty">${qty}</td>
+                    <td class="col-qty">${qtyText}</td>
                     <td class="col-rate">${price.toFixed(2)}</td>
                     <td class="col-amt">${amt.toFixed(2)}</td>
                 </tr>

@@ -99,6 +99,20 @@ const medicineSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    packType: {
+      type: String,
+      default: 'Strip',
+      trim: true,
+    },
+    unitsPerPack: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    allowLooseSale: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

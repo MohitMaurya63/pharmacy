@@ -173,17 +173,20 @@ export default function POSBilling() {
     const addToCart = (medicine) => {
         const defaultGst = settings?.defaultGSTRate ?? 18
         const gstRate = medicine.gstRate !== undefined && medicine.gstRate !== null ? medicine.gstRate : defaultGst
+        const unitsPerPack = Math.max(1, Number(medicine.unitsPerPack || 1))
+        const allowLooseSale = Boolean(medicine.allowLooseSale) && unitsPerPack > 1
         setCart((prev) => {
             const existingItem = prev.find((item) => item.medicineId === medicine._id)
             if (existingItem) {
-                if (existingItem.quantity < medicine.quantity) {
+                const limit = existingItem.maxQuantity ?? medicine.quantity
+                if (existingItem.quantity < limit) {
                     return prev.map((item) =>
                         item.medicineId === medicine._id
                             ? { ...item, quantity: item.quantity + 1 }
                             : item
                     )
                 }
-                showMessage('error', `Only ${medicine.quantity} units in stock for ${medicine.name}`)
+                showMessage('error', `Only ${limit} in stock for ${medicine.name}`)
                 return prev
             }
             return [
@@ -192,15 +195,46 @@ export default function POSBilling() {
                     medicineId: medicine._id,
                     medicineName: medicine.name,
                     price: medicine.price,
+                    packPrice: Number(medicine.price),
                     quantity: 1,
                     gstRate,
                     maxQuantity: medicine.quantity,
+                    packMaxQuantity: Number(medicine.quantity),
+                    packType: medicine.packType || 'Strip',
+                    unitsPerPack,
+                    allowLooseSale,
+                    saleUnit: 'pack',
                     category: medicine.category,
                     batchNumber: medicine.batchNumber || '',
                     imageUrl: medicine.imageUrl || '',
                 },
             ]
         })
+    }
+
+    const toggleCartItemUnit = (medicineId, nextUnit) => {
+        setCart((prev) =>
+            prev.map((item) => {
+                if (item.medicineId !== medicineId || !item.allowLooseSale || item.unitsPerPack <= 1) {
+                    return item
+                }
+                const isLoose = nextUnit === 'loose'
+                const nextPrice = isLoose
+                    ? Number((item.packPrice / item.unitsPerPack).toFixed(2))
+                    : item.packPrice
+                const nextMax = isLoose
+                    ? Math.floor(item.packMaxQuantity * item.unitsPerPack)
+                    : Math.floor(item.packMaxQuantity)
+                const safeQty = Math.min(Math.max(1, item.quantity), Math.max(1, nextMax))
+                return {
+                    ...item,
+                    saleUnit: isLoose ? 'loose' : 'pack',
+                    price: nextPrice,
+                    maxQuantity: nextMax,
+                    quantity: safeQty,
+                }
+            })
+        )
     }
 
     const removeFromCart = (medicineId) => {
@@ -281,6 +315,7 @@ export default function POSBilling() {
                     medicineId: item.medicineId,
                     quantity: item.quantity,
                     price: item.price,
+                    saleUnit: item.saleUnit || 'pack',
                 })),
                 totalAmount: calculateTotal(),
                 paymentMethod,
@@ -663,6 +698,11 @@ export default function POSBilling() {
                                                     {formatCurrency(med.price)}
                                                 </p>
                                                 <div className="flex items-center gap-1 shrink-0">
+                                                    {med.allowLooseSale && Number(med.unitsPerPack || 1) > 1 && (
+                                                        <span className="pill bg-teal-50 text-teal-700 text-[10px]" title={`1 ${med.packType || 'Strip'} = ${med.unitsPerPack} units`}>
+                                                            {formatCurrency(Number(med.price) / Number(med.unitsPerPack))}/tab
+                                                        </span>
+                                                    )}
                                                     {med.rackLocation && (
                                                         <span className="pill text-[10px]">Rack {med.rackLocation}</span>
                                                     )}
@@ -979,6 +1019,32 @@ export default function POSBilling() {
                                                 >
                                                     +
                                                 </button>
+                                                {item.allowLooseSale && item.unitsPerPack > 1 && (
+                                                    <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 ml-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => toggleCartItemUnit(item.medicineId, 'pack')}
+                                                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition ${
+                                                                item.saleUnit !== 'loose'
+                                                                    ? 'bg-teal-600 text-white'
+                                                                    : 'text-slate-600 hover:text-slate-900'
+                                                            }`}
+                                                        >
+                                                            {item.packType || 'Strip'}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => toggleCartItemUnit(item.medicineId, 'loose')}
+                                                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition ${
+                                                                item.saleUnit === 'loose'
+                                                                    ? 'bg-teal-600 text-white'
+                                                                    : 'text-slate-600 hover:text-slate-900'
+                                                            }`}
+                                                        >
+                                                            Tab
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </div>
                                             <span className="font-mono tabular-nums text-xs font-semibold text-slate-900">
                                                 {formatCurrency(item.price * item.quantity)}

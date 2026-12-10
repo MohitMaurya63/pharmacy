@@ -253,9 +253,15 @@ const createMedicine = async (req, res) => {
       hsnCode: hsnCode !== undefined ? String(hsnCode).trim() : '',
       rackLocation: rackLocation !== undefined ? String(rackLocation).trim() : '',
       manufacturer: manufacturer !== undefined ? String(manufacturer).trim() : '',
-      genericSalt: genericSalt !== undefined ? String(genericSalt).trim() : '',
+      genericSalt: req.body.genericSalt !== undefined ? String(req.body.genericSalt).trim() : '',
       scheduleType: validSchedule,
-      imageUrl: imageUrl !== undefined ? String(imageUrl || '').trim() : '',
+      imageUrl: req.body.imageUrl !== undefined ? String(req.body.imageUrl || '').trim() : '',
+      packType: req.body.packType ? String(req.body.packType).trim() : 'Strip',
+      unitsPerPack:
+        req.body.unitsPerPack !== undefined && !Number.isNaN(Number(req.body.unitsPerPack)) && Number(req.body.unitsPerPack) >= 1
+          ? Number(req.body.unitsPerPack)
+          : 1,
+      allowLooseSale: Boolean(req.body.allowLooseSale) && Number(req.body.unitsPerPack || 1) > 1,
     });
 
     const createdMedicine = await medicine.save();
@@ -391,6 +397,20 @@ const updateMedicine = async (req, res) => {
     }
     if (req.body.imageUrl !== undefined) {
       medicine.imageUrl = String(req.body.imageUrl || '').trim();
+    }
+    if (req.body.packType !== undefined) {
+      medicine.packType = String(req.body.packType || 'Strip').trim() || 'Strip';
+    }
+    if (req.body.unitsPerPack !== undefined && req.body.unitsPerPack !== '') {
+      const parsedUpp = Number(req.body.unitsPerPack);
+      if (!Number.isNaN(parsedUpp) && parsedUpp >= 1) {
+        medicine.unitsPerPack = parsedUpp;
+      }
+    }
+    if (req.body.allowLooseSale !== undefined) {
+      medicine.allowLooseSale = Boolean(req.body.allowLooseSale) && Number(medicine.unitsPerPack || 1) > 1;
+    } else if (Number(medicine.unitsPerPack || 1) <= 1) {
+      medicine.allowLooseSale = false;
     }
 
     const today = new Date();

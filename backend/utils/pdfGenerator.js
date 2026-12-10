@@ -296,6 +296,12 @@ const generateInvoicePDF = (sale, pharmacy = {}) => {
             }
 
             const qty = Number(item.quantity || 0);
+            const qtyLabel =
+                item.saleUnit === 'loose'
+                    ? `${qty} Tab`
+                    : Number(item.unitsPerPack || 1) > 1
+                        ? `${qty} ${item.packType || 'Strip'}`
+                        : String(qty);
             const price = Number(item.price || 0);
             const itemTotal = Number(item.subtotal ?? qty * price);
             const batch = item.medicineId?.batchNumber || item.batchNumber || '-';
@@ -319,7 +325,7 @@ const generateInvoicePDF = (sale, pharmacy = {}) => {
 
             doc.font('Helvetica').fontSize(8).fillColor('#475569');
             doc.text(batch, col.batch, currentY + 1, { width: pageWidth * 0.13, lineBreak: false });
-            doc.text(String(qty), col.qty, currentY + 1, { width: 32, align: 'right', lineBreak: false });
+            doc.text(qtyLabel, col.qty, currentY + 1, { width: 42, align: 'right', lineBreak: false });
             doc.text(formatCurrency(price, ''), col.rate, currentY + 1, {
                 width: 54,
                 align: 'right',
