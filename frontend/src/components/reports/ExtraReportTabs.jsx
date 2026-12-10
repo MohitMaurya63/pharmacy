@@ -203,7 +203,7 @@ export function InventoryValuationTab({ data, isAdmin, settings, toast }) {
 
     return (
         <div className="space-y-1.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                 <ReportKpiCard
                     delay={0}
                     tone="teal"
@@ -640,7 +640,7 @@ export function StaffPerformanceTab({
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                 <ReportKpiCard
                     delay={0}
                     tone="teal"
@@ -718,7 +718,7 @@ export function StaffPerformanceTab({
                         />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                         {paymentMethods.map((pm) => {
                             const pct = totalRev > 0 ? Math.round((pm.val / totalRev) * 100) : 0
                             const ringR = 15
@@ -956,7 +956,7 @@ export function ReturnsAuditTab({
             </div>
 
             {/* Row 1: 4 Audit KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                 <ReportKpiCard
                     delay={0}
                     tone="amber"

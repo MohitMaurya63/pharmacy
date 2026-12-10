@@ -561,7 +561,7 @@ export default function Reports() {
                         </div>
 
                         {/* Row 1: 4 Icon-Badged KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone="teal"
@@ -1087,7 +1087,7 @@ export default function Reports() {
                         </div>
 
                         {/* Row 1: 4 Icon-Badged KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone="teal"
@@ -1517,7 +1517,7 @@ export default function Reports() {
                 return (
                     <div key="tab-medicines" className="animate-report-enter space-y-1.5">
                         {/* Row 1: 4 Medicine Velocity KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone="teal"
@@ -1968,7 +1968,7 @@ export default function Reports() {
                         </div>
 
                         {/* Row 1: 4 Icon-Badged KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone={itemProfit >= 0 ? 'emerald' : 'rose'}
@@ -2353,7 +2353,7 @@ export default function Reports() {
                 return (
                     <div key="tab-suppliers" className="animate-report-enter space-y-1.5">
                         {/* Row 1: 4 Supplier KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone="teal"
@@ -2785,7 +2785,7 @@ export default function Reports() {
                         </div>
 
                         {/* Row 1: 4 GST KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone="violet"
@@ -3149,7 +3149,7 @@ export default function Reports() {
                         </div>
 
                         {/* Row 1: 4 Schedule KPI Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
                             <ReportKpiCard
                                 delay={0}
                                 tone="violet"
