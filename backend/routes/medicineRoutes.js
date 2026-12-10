@@ -1,0 +1,30 @@
+const express = require('express');
+const router = express.Router();
+const {
+    getMedicines,
+    getMedicineById,
+    createMedicine,
+    updateMedicine,
+    deleteMedicine,
+    getExpiringMedicines,
+    getLowStockMedicines,
+    getCategories,
+    bulkUpdateCategory,
+    adjustMedicineStock,
+    getStockAdjustments,
+    bulkImportMedicines,
+} = require('../controllers/medicineController');
+const { protect, admin } = require('../middleware/authMiddleware');
+
+router.get('/categories/all', protect, getCategories);
+router.put('/categories/bulk', protect, admin, bulkUpdateCategory);
+router.post('/bulk-import', protect, admin, bulkImportMedicines);
+router.get('/expiry/alert', protect, getExpiringMedicines);
+router.get('/stock/low', protect, getLowStockMedicines);
+router.post('/:id/adjust-stock', protect, admin, adjustMedicineStock);
+router.get('/:id/adjustments', protect, getStockAdjustments);
+
+router.route('/').get(protect, getMedicines).post(protect, admin, createMedicine);
+router.route('/:id').get(protect, getMedicineById).put(protect, admin, updateMedicine).delete(protect, admin, deleteMedicine);
+
+module.exports = router;

@@ -1,0 +1,14 @@
+node_modules
+backend/node_modules
+frontend/node_modules
+frontend/dist
+.env
+backend/.env
+frontend/.env
+.git
+.vscode
+.idea
+*.log
+coverage
+tmp
+temp

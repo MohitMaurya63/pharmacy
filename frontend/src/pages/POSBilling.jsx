@@ -1,0 +1,1283 @@
+import React, { useState, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { customerAPI, medicineAPI, saleAPI, resolveMediaUrl } from '../services/api'
+import { formatCurrency } from '../utils/format'
+import { printThermalReceipt } from '../utils/thermalPrint'
+import { shareBillOnWhatsApp } from '../utils/whatsappShare'
+import { useSettings } from '../context/SettingsContext'
+import { useUI } from '../context/UIContext'
+import Pagination from '../components/common/Pagination'
+import Modal from '../components/common/Modal'
+import ImageUploadField from '../components/common/ImageUploadField'
+
+const HELD_BILLS_KEY = 'pharmacy_pos_held_bills'
+
+export default function POSBilling() {
+    const navigate = useNavigate()
+    const searchInputRef = useRef(null)
+    const checkoutRef = useRef(null)
+    const { settings } = useSettings()
+    const { toast, confirm } = useUI()
+    const [medicines, setMedicines] = useState([])
+    const [categories, setCategories] = useState([])
+    const [categoryFilter, setCategoryFilter] = useState('')
+    const [cart, setCart] = useState([])
+    const [searchTerm, setSearchTerm] = useState('')
+    const [loading, setLoading] = useState(false)
+    const [notice, setNotice] = useState(null)
+    const [paymentMethod, setPaymentMethod] = useState('cash')
+    const [cashTendered, setCashTendered] = useState('')
+    const [discount, setDiscount] = useState(0)
+    const [discountType, setDiscountType] = useState('percent')
+    const [lastSale, setLastSale] = useState(null)
+    const [showPDFOption, setShowPDFOption] = useState(false)
+    const [customerQuery, setCustomerQuery] = useState('')
+    const [customerResults, setCustomerResults] = useState([])
+    const [recentCustomers, setRecentCustomers] = useState([])
+    const [customerSearching, setCustomerSearching] = useState(false)
+    const [selectedCustomer, setSelectedCustomer] = useState(null)
+    const [showCustomerForm, setShowCustomerForm] = useState(false)
+    const [customerName, setCustomerName] = useState('')
+    const [customerEmail, setCustomerEmail] = useState('')
+    const [customerPhone, setCustomerPhone] = useState('')
+    const [doctorName, setDoctorName] = useState('')
+    const [prescriptionNumber, setPrescriptionNumber] = useState('')
+    const [prescriptionImageUrl, setPrescriptionImageUrl] = useState('')
+    const [showRxDetails, setShowRxDetails] = useState(false)
+    const [page, setPage] = useState(1)
+    const [limit, setLimit] = useState(12)
+    const [pagination, setPagination] = useState({ total: 0, totalPages: 1 })
+    const [todayStats, setTodayStats] = useState({ totalRevenue: 0, totalSales: 0 })
+    const [fefoSort, setFefoSort] = useState(true)
+    const [showHeldModal, setShowHeldModal] = useState(false)
+    const [heldBills, setHeldBills] = useState(() => {
+        try {
+            const raw = localStorage.getItem(HELD_BILLS_KEY)
+            return raw ? JSON.parse(raw) : []
+        } catch {
+            return []
+        }
+    })
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(HELD_BILLS_KEY, JSON.stringify(heldBills))
+        } catch {
+            // Ignore storage quota errors
+        }
+    }, [heldBills])
+
+    useEffect(() => {
+        loadRecentCustomers()
+        loadTodayStats()
+        loadCategories()
+    }, [])
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            fetchMedicines()
+        }, 200)
+        return () => clearTimeout(timer)
+    }, [searchTerm, categoryFilter, fefoSort, page, limit])
+
+    useEffect(() => {
+        const term = customerQuery.trim()
+        if (term.length < 2) {
+            setCustomerResults([])
+            return
+        }
+
+        const handler = setTimeout(async () => {
+            try {
+                setCustomerSearching(true)
+                const response = await customerAPI.search(term)
+                setCustomerResults(response.data || [])
+            } catch (err) {
+                setCustomerResults([])
+            } finally {
+                setCustomerSearching(false)
+            }
+        }, 300)
+
+        return () => clearTimeout(handler)
+    }, [customerQuery])
+
+    const showMessage = (type, text) => {
+        setNotice({ type, text })
+        if (type === 'error') toast.error(text)
+        else toast.success(text)
+        setTimeout(() => setNotice(null), 4000)
+    }
+
+    const loadRecentCustomers = async () => {
+        try {
+            const response = await customerAPI.getAll({ limit: 5 })
+            setRecentCustomers(response.data || [])
+        } catch (err) {
+            setRecentCustomers([])
+        }
+    }
+
+    const loadTodayStats = async () => {
+        try {
+            const response = await saleAPI.getTodaysSales()
+            setTodayStats({
+                totalRevenue: response.data?.totalRevenue || 0,
+                totalSales: response.data?.totalSales || 0,
+            })
+        } catch (err) {
+            // Keep existing today stats on transient error
+        }
+    }
+
+    const loadCategories = async () => {
+        try {
+            const response = await medicineAPI.getCategories()
+            setCategories(response.data || [])
+        } catch (err) {
+            setCategories([])
+        }
+    }
+
+    const fetchMedicines = async () => {
+        try {
+            const params = {
+                search: searchTerm,
+                page,
+                limit,
+                inStock: 'true',
+                excludeExpired: 'true',
+                sort: fefoSort ? 'fefo' : 'newest',
+            }
+            if (categoryFilter) params.category = categoryFilter
+            const response = await medicineAPI.getAll(params)
+            setMedicines(response.data?.data || [])
+            setPagination(response.data?.pagination || { total: 0, totalPages: 1 })
+        } catch (err) {
+            console.error('Failed to load medicines')
+        }
+    }
+
+    const handleSearchKeyDown = (e) => {
+        if (e.key === 'Enter' && searchTerm.trim()) {
+            const term = searchTerm.trim().toLowerCase()
+            const exactBarcode = medicines.find((m) => (m.barcode || '').toLowerCase() === term)
+            if (exactBarcode) {
+                e.preventDefault()
+                addToCart(exactBarcode)
+                setSearchTerm('')
+            }
+        }
+    }
+
+    const addToCart = (medicine) => {
+        const defaultGst = settings?.defaultGSTRate ?? 18
+        const gstRate = medicine.gstRate !== undefined && medicine.gstRate !== null ? medicine.gstRate : defaultGst
+        setCart((prev) => {
+            const existingItem = prev.find((item) => item.medicineId === medicine._id)
+            if (existingItem) {
+                if (existingItem.quantity < medicine.quantity) {
+                    return prev.map((item) =>
+                        item.medicineId === medicine._id
+                            ? { ...item, quantity: item.quantity + 1 }
+                            : item
+                    )
+                }
+                showMessage('error', `Only ${medicine.quantity} units in stock for ${medicine.name}`)
+                return prev
+            }
+            return [
+                ...prev,
+                {
+                    medicineId: medicine._id,
+                    medicineName: medicine.name,
+                    price: medicine.price,
+                    quantity: 1,
+                    gstRate,
+                    maxQuantity: medicine.quantity,
+                    category: medicine.category,
+                    batchNumber: medicine.batchNumber || '',
+                    imageUrl: medicine.imageUrl || '',
+                },
+            ]
+        })
+    }
+
+    const removeFromCart = (medicineId) => {
+        setCart(cart.filter((item) => item.medicineId !== medicineId))
+    }
+
+    const updateQuantity = (medicineId, newQuantity) => {
+        const parsed = Number.isNaN(newQuantity) ? 1 : newQuantity
+        setCart((prev) =>
+            prev.map((item) => {
+                if (item.medicineId !== medicineId) return item
+                const maxQty = item.maxQuantity || 0
+                const safeQty = Math.min(Math.max(1, parsed), maxQty || 1)
+                if (maxQty && parsed > maxQty) {
+                    showMessage('error', `Only ${maxQty} in stock for ${item.medicineName}`)
+                }
+                return { ...item, quantity: safeQty }
+            })
+        )
+    }
+
+    const gstMode = settings?.gstMode === 'inclusive' ? 'inclusive' : 'exclusive'
+
+    const calculateSubtotal = () => {
+        return cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
+    }
+
+    const getDiscountAmount = (sub) => {
+        const val = Math.max(0, Number(discount || 0))
+        if (discountType === 'flat') {
+            return Math.min(sub, val)
+        }
+        return (sub * Math.min(100, val)) / 100
+    }
+
+    const calculateGST = () => {
+        const subtotal = calculateSubtotal()
+        const discountAmount = getDiscountAmount(subtotal)
+        const discountFactor =
+            subtotal > 0 ? Math.max(0, (subtotal - discountAmount) / subtotal) : 1
+
+        return cart.reduce((sum, item) => {
+            const lineDiscounted = item.price * item.quantity * discountFactor
+            const gstRate =
+                item.gstRate !== undefined && item.gstRate !== null
+                    ? Number(item.gstRate)
+                    : Number(settings?.defaultGSTRate ?? 18)
+            const itemGST =
+                gstMode === 'inclusive'
+                    ? gstRate > 0
+                        ? lineDiscounted - lineDiscounted / (1 + gstRate / 100)
+                        : 0
+                    : (lineDiscounted * gstRate) / 100
+            return sum + itemGST
+        }, 0)
+    }
+
+    const calculateTotal = () => {
+        const subtotal = calculateSubtotal()
+        const discountAmount = getDiscountAmount(subtotal)
+        if (gstMode === 'inclusive') {
+            return Math.max(0, subtotal - discountAmount)
+        }
+        const gst = calculateGST()
+        return Math.max(0, subtotal - discountAmount + gst)
+    }
+
+    const handleCheckout = async () => {
+        if (cart.length === 0) {
+            showMessage('error', 'Cart is empty')
+            return
+        }
+
+        try {
+            setLoading(true)
+            const saleData = {
+                items: cart.map((item) => ({
+                    medicineId: item.medicineId,
+                    quantity: item.quantity,
+                    price: item.price,
+                })),
+                totalAmount: calculateTotal(),
+                paymentMethod,
+                discount: getDiscountAmount(calculateSubtotal()),
+                customerId: selectedCustomer?._id,
+                customerName,
+                customerEmail,
+                customerPhone,
+                doctorName,
+                prescriptionNumber,
+                prescriptionImageUrl,
+            }
+
+            const response = await saleAPI.create(saleData)
+            setLastSale(response.data)
+            setShowPDFOption(true)
+            toast.success(`Bill ${response.data.billNumber} completed!`)
+            setCart([])
+            setDiscount(0)
+            setCustomerQuery('')
+            setCustomerResults([])
+            setSelectedCustomer(null)
+            setShowCustomerForm(false)
+            setDoctorName('')
+            setPrescriptionNumber('')
+            setPrescriptionImageUrl('')
+            setCashTendered('')
+            fetchMedicines()
+            loadTodayStats()
+        } catch (err) {
+            showMessage('error', err.response?.data?.message || 'Failed to complete sale')
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    const handleDownloadPDF = async () => {
+        try {
+            const response = await saleAPI.downloadPDF(lastSale._id)
+            const url = window.URL.createObjectURL(new Blob([response.data]))
+            const link = document.createElement('a')
+            link.href = url
+            link.setAttribute('download', `Invoice_${lastSale.billNumber}.pdf`)
+            document.body.appendChild(link)
+            link.click()
+            link.parentNode.removeChild(link)
+        } catch (err) {
+            showMessage('error', 'Failed to download PDF')
+        }
+    }
+
+    const handleSendEmail = async () => {
+        if (!customerEmail) {
+            showMessage('error', 'Please enter customer email')
+            return
+        }
+
+        try {
+            await saleAPI.sendEmail(lastSale._id, customerEmail)
+            showMessage('success', 'Invoice sent to email!')
+            setShowPDFOption(false)
+        } catch (err) {
+            showMessage('error', err.response?.data?.message || 'Failed to send email')
+        }
+    }
+
+    const handleSelectCustomer = (customer) => {
+        setSelectedCustomer(customer)
+        setCustomerName(customer.name || '')
+        setCustomerEmail(customer.email || '')
+        setCustomerPhone(customer.phone || '')
+        setCustomerQuery(customer.name || '')
+        setCustomerResults([])
+        setShowCustomerForm(false)
+    }
+
+    const handleClearCustomer = () => {
+        setSelectedCustomer(null)
+        setCustomerName('')
+        setCustomerEmail('')
+        setCustomerPhone('')
+        setCustomerQuery('')
+        setCustomerResults([])
+        setShowCustomerForm(true)
+    }
+
+    const handleCustomerFieldChange = (setter) => (event) => {
+        if (selectedCustomer) {
+            setSelectedCustomer(null)
+        }
+        setter(event.target.value)
+    }
+
+    const handleSaveCustomer = async () => {
+        const name = customerName.trim()
+        if (!name) {
+            showMessage('error', 'Please enter customer name')
+            return
+        }
+
+        try {
+            setCustomerSearching(true)
+            const response = await customerAPI.create({
+                name,
+                email: customerEmail,
+                phone: customerPhone,
+            })
+            const savedCustomer = response.data
+            setSelectedCustomer(savedCustomer)
+            setCustomerName(savedCustomer.name || name)
+            setCustomerEmail(savedCustomer.email || customerEmail)
+            setCustomerPhone(savedCustomer.phone || customerPhone)
+            setCustomerQuery(savedCustomer.name || name)
+            setShowCustomerForm(false)
+            setCustomerResults([])
+            loadRecentCustomers()
+            showMessage('success', 'Customer saved!')
+        } catch (err) {
+            showMessage('error', err.response?.data?.message || 'Failed to save customer')
+        } finally {
+            setCustomerSearching(false)
+        }
+    }
+
+    const subtotal = calculateSubtotal()
+    const gst = calculateGST()
+    const discountAmount = getDiscountAmount(subtotal)
+    const total = calculateTotal()
+
+    const showNoCustomerResults =
+        customerQuery.trim().length >= 2 &&
+        !customerSearching &&
+        customerResults.length === 0 &&
+        !selectedCustomer
+
+    const handleHoldBill = () => {
+        if (cart.length === 0) {
+            toast.warning('Cart is empty')
+            return
+        }
+        const parked = {
+            id: `HOLD-${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            cart,
+            discount,
+            discountType,
+            paymentMethod,
+            selectedCustomer,
+            customerName,
+            customerEmail,
+            customerPhone,
+            doctorName,
+            prescriptionNumber,
+            total,
+        }
+        setHeldBills((prev) => [parked, ...prev])
+        setCart([])
+        setDiscount(0)
+        setSelectedCustomer(null)
+        setCustomerQuery('')
+        setCustomerName('')
+        setCustomerEmail('')
+        setCustomerPhone('')
+        setDoctorName('')
+        setPrescriptionNumber('')
+        setCashTendered('')
+        toast.info(`Bill parked (${parked.cart.length} items)`)
+    }
+
+    const handleResumeHeldBill = async (held) => {
+        if (cart.length > 0) {
+            const ok = await confirm({
+                title: 'Replace Active Cart?',
+                message: 'Your current cart has items. Resuming this held bill will replace the current cart.',
+                confirmLabel: 'Replace Cart',
+                tone: 'warning',
+            })
+            if (!ok) return
+        }
+        setCart(held.cart || [])
+        setDiscount(held.discount || 0)
+        setDiscountType(held.discountType || 'percent')
+        setPaymentMethod(held.paymentMethod || 'cash')
+        setSelectedCustomer(held.selectedCustomer || null)
+        setCustomerQuery(held.selectedCustomer?.name || held.customerName || '')
+        setCustomerName(held.customerName || '')
+        setCustomerEmail(held.customerEmail || '')
+        setCustomerPhone(held.customerPhone || '')
+        setDoctorName(held.doctorName || '')
+        setPrescriptionNumber(held.prescriptionNumber || '')
+        setHeldBills((prev) => prev.filter((item) => item.id !== held.id))
+        setShowHeldModal(false)
+        toast.success('Held bill resumed into cart')
+    }
+
+    const handleDeleteHeldBill = (heldId) => {
+        setHeldBills((prev) => prev.filter((item) => item.id !== heldId))
+        toast.info('Held bill removed')
+    }
+
+    useEffect(() => {
+        const handleShortcuts = (e) => {
+            if (e.key === 'F2') {
+                e.preventDefault()
+                searchInputRef.current?.focus()
+                searchInputRef.current?.select()
+            } else if (e.key === 'F4') {
+                if (cart.length > 0 && !showPDFOption && !showHeldModal) {
+                    e.preventDefault()
+                    handleHoldBill()
+                }
+            } else if (e.key === 'F8') {
+                if (cart.length > 0 && !loading && !showPDFOption && !showHeldModal) {
+                    e.preventDefault()
+                    handleCheckout()
+                }
+            }
+        }
+        window.addEventListener('keydown', handleShortcuts)
+        return () => window.removeEventListener('keydown', handleShortcuts)
+    })
+
+    const fefoThresholdMs = (Number(settings?.expiryAlertDays || 60) || 60) * 24 * 60 * 60 * 1000
+    const isNearExpiry = (dateStr) => {
+        if (!dateStr) return false
+        const diff = new Date(dateStr).getTime() - Date.now()
+        return diff >= 0 && diff <= fefoThresholdMs
+    }
+
+    return (
+        <div className="page-shell">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="section-title text-lg sm:text-xl text-slate-900">POS Billing</h1>
+                    <button
+                        type="button"
+                        onClick={() => navigate('/sales?today=true')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100/70 transition"
+                        title="View today's bills"
+                    >
+                        <span>Today:</span>
+                        <strong className="font-mono">{formatCurrency(todayStats.totalRevenue)}</strong>
+                        <span className="text-teal-600">• {todayStats.totalSales} bills →</span>
+                    </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <span className={`pill text-[10px] ${gstMode === 'inclusive' ? 'bg-teal-50 text-teal-800 border-teal-200' : ''}`}>
+                        {gstMode === 'inclusive' ? 'GST: MRP Incl.' : 'GST: Excl.'}
+                    </span>
+                    <span className="hidden md:inline-flex pill text-[10px]">F2 Search • F4 Hold • F8 Checkout</span>
+                    <button
+                        type="button"
+                        onClick={() => setShowHeldModal(true)}
+                        className={`btn-secondary py-1 px-2.5 text-xs ${heldBills.length > 0 ? 'border-amber-300 bg-amber-50 text-amber-800' : ''}`}
+                    >
+                        Held Bills ({heldBills.length})
+                    </button>
+                </div>
+            </div>
+
+            {notice && (
+                <div
+                    className={`px-4 py-3 rounded-xl border text-sm font-medium ${notice.type === 'error'
+                            ? 'bg-rose-50 border-rose-200 text-rose-700'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        }`}
+                >
+                    {notice.text}
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-1.5 items-start">
+                <div className="surface-card p-2.5 flex flex-col">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <h2 className="section-title text-sm sm:text-base text-slate-900">Medicine Catalog</h2>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setFefoSort((prev) => !prev)
+                                    setPage(1)
+                                }}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition ${fefoSort
+                                        ? 'bg-teal-50 text-teal-800 border-teal-300'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                                title="First Expiry First Out: sort nearest expiry batches first"
+                            >
+                                {fefoSort ? 'FEFO: Nearest Expiry' : 'Sort: Newest'}
+                            </button>
+                            <span className="text-[11px] font-medium text-slate-500">
+                                {pagination.total} active items
+                            </span>
+                        </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <input
+                            ref={searchInputRef}
+                            type="text"
+                            placeholder="Search by medicine, salt, batch, category, or scan barcode (F2)"
+                            value={searchTerm}
+                            onChange={(e) => {
+                                setSearchTerm(e.target.value)
+                                setPage(1)
+                            }}
+                            onKeyDown={handleSearchKeyDown}
+                            className="input-field flex-1"
+                        />
+                        <select
+                            value={categoryFilter}
+                            onChange={(e) => {
+                                setCategoryFilter(e.target.value)
+                                setPage(1)
+                            }}
+                            className="input-field sm:w-44"
+                        >
+                            <option value="">All Categories</option>
+                            {categories.map((cat) => (
+                                <option key={cat} value={cat}>
+                                    {cat}
+                                </option>
+                            ))}
+                        </select>
+                        {(searchTerm || categoryFilter) && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearchTerm('')
+                                    setCategoryFilter('')
+                                    setPage(1)
+                                }}
+                                className="btn-secondary shrink-0"
+                            >
+                                Clear
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 content-start mt-2">
+                        {medicines.length === 0 ? (
+                            <div className="col-span-full text-center py-6 text-xs text-slate-400">
+                                No active, in-stock medicines match your search.
+                            </div>
+                        ) : (
+                            medicines.map((med) => {
+                                const cartQty = cart.find((c) => c.medicineId === med._id)?.quantity || 0
+                                return (
+                                    <div
+                                        key={med._id}
+                                        className={`border rounded-xl p-2.5 flex flex-col justify-between gap-2 transition ${cartQty > 0
+                                                ? 'border-teal-300 bg-teal-50/20'
+                                                : 'border-slate-200 bg-white hover:border-teal-300'
+                                            }`}
+                                    >
+                                        <div className="space-y-1">
+                                            <div className="flex items-start justify-between gap-1.5">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    {med.imageUrl && (
+                                                        <img
+                                                            src={resolveMediaUrl(med.imageUrl)}
+                                                            alt={med.name}
+                                                            className="h-10 w-10 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                                                        />
+                                                    )}
+                                                    <p className="font-semibold text-[13px] text-slate-900 leading-snug truncate" title={med.name}>
+                                                        {med.name}
+                                                    </p>
+                                                </div>
+                                                {med.scheduleType && med.scheduleType !== 'OTC' && (
+                                                    <span className="badge badge-warning text-[10px] shrink-0">
+                                                        Rx {med.scheduleType}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-[10px] text-slate-500 truncate">
+                                                {med.genericSalt || med.category || 'General'}
+                                            </p>
+                                            <div className="flex items-center justify-between gap-1">
+                                                <p className="font-mono tabular-nums text-sm font-bold text-teal-700">
+                                                    {formatCurrency(med.price)}
+                                                </p>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    {med.rackLocation && (
+                                                        <span className="pill text-[10px]">Rack {med.rackLocation}</span>
+                                                    )}
+                                                    {fefoSort && isNearExpiry(med.expiryDate) && (
+                                                        <span className="pill bg-amber-50 text-amber-700 text-[10px]">
+                                                            Sell First
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                                                <span>Stock: <strong className={med.reorderLevel !== undefined && med.quantity <= med.reorderLevel ? 'text-amber-600' : 'text-slate-700'}>{med.quantity}</strong></span>
+                                                {med.batchNumber && (
+                                                    <span className="font-mono text-[10px] text-slate-600 truncate" title={`Batch ${med.batchNumber}`}>
+                                                        B:{med.batchNumber}
+                                                    </span>
+                                                )}
+                                                <span className="shrink-0">Exp: {new Date(med.expiryDate).toLocaleDateString()}</span>
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => addToCart(med)}
+                                            className="btn-primary py-1.5 w-full"
+                                        >
+                                            {cartQty > 0 ? `+ Add to Cart (${cartQty} in cart)` : '+ Add to Cart'}
+                                        </button>
+                                    </div>
+                                )
+                            })
+                        )}
+                    </div>
+                    <div className="mt-2">
+                        <Pagination
+                            page={page}
+                            totalPages={pagination.totalPages}
+                            total={pagination.total}
+                            limit={limit}
+                            limitOptions={[6, 9, 12, 18]}
+                            onPageChange={setPage}
+                            onLimitChange={(nextLimit) => {
+                                setLimit(nextLimit)
+                                setPage(1)
+                            }}
+                        />
+                    </div>
+                </div>
+
+                <div className="surface-card p-2 flex flex-col gap-2 xl:sticky xl:top-14">
+                    {/* Customer (compact) */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <h2 className="section-title text-sm text-slate-900">Customer</h2>
+                            {selectedCustomer ? (
+                                <span className="badge-success">Selected</span>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCustomerForm((prev) => !prev)}
+                                    className="ghost-button text-[11px] py-0.5 px-2"
+                                >
+                                    {showCustomerForm ? 'Close' : '+ New'}
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="relative">
+                            <input
+                                type="text"
+                                placeholder="Search by name, email, or phone"
+                                value={customerQuery}
+                                onChange={(e) => setCustomerQuery(e.target.value)}
+                                className="input-field"
+                            />
+                            {customerSearching && (
+                                <span className="absolute right-2.5 top-2 text-[11px] text-slate-400">Searching...</span>
+                            )}
+                            {customerResults.length > 0 && (
+                                <div className="absolute z-20 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg max-h-44 overflow-y-auto">
+                                    {customerResults.map((customer) => (
+                                        <button
+                                            key={customer._id}
+                                            type="button"
+                                            onClick={() => handleSelectCustomer(customer)}
+                                            className="w-full text-left px-3 py-2 hover:bg-teal-50/70 transition border-b border-slate-100 last:border-b-0"
+                                        >
+                                            <div className="text-xs font-semibold text-slate-900">{customer.name}</div>
+                                            <div className="text-[11px] text-slate-500">
+                                                {customer.email || customer.phone || 'No contact details'}
+                                            </div>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {showNoCustomerResults && (
+                            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                                <span>No customer found.</span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (!customerName) setCustomerName(customerQuery)
+                                        setShowCustomerForm(true)
+                                    }}
+                                    className="btn-secondary py-0.5 px-2 text-[11px]"
+                                >
+                                    Add customer
+                                </button>
+                            </div>
+                        )}
+
+                        {!selectedCustomer && customerQuery.trim().length === 0 && recentCustomers.length > 0 && (
+                            <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
+                                <span className="text-[11px] font-semibold text-slate-400 shrink-0">Recent:</span>
+                                {recentCustomers.slice(0, 3).map((customer) => (
+                                    <button
+                                        key={customer._id}
+                                        type="button"
+                                        onClick={() => handleSelectCustomer(customer)}
+                                        title={customer.email || customer.phone || customer.name}
+                                        className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-[11px] font-medium text-slate-700 hover:text-teal-800 transition truncate max-w-[120px] shrink-0"
+                                    >
+                                        {customer.name}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {selectedCustomer && (
+                            <div className="rounded-lg border border-teal-200 bg-teal-50/40 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 truncate">{selectedCustomer.name}</div>
+                                    <div className="text-[11px] text-slate-500 truncate">
+                                        {selectedCustomer.email || selectedCustomer.phone || 'No contact'}
+                                    </div>
+                                </div>
+                                <button type="button" onClick={handleClearCustomer} className="ghost-button text-[11px] py-0.5 px-2">
+                                    Change
+                                </button>
+                            </div>
+                        )}
+
+                        {showCustomerForm && !selectedCustomer && (
+                            <div className="grid grid-cols-1 gap-2 pt-1">
+                                <input
+                                    type="text"
+                                    placeholder="Customer name"
+                                    value={customerName}
+                                    onChange={handleCustomerFieldChange(setCustomerName)}
+                                    className="input-field"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                        type="email"
+                                        placeholder="Email (optional)"
+                                        value={customerEmail}
+                                        onChange={handleCustomerFieldChange(setCustomerEmail)}
+                                        className="input-field"
+                                    />
+                                    <input
+                                        type="tel"
+                                        placeholder="Phone (optional)"
+                                        value={customerPhone}
+                                        onChange={handleCustomerFieldChange(setCustomerPhone)}
+                                        className="input-field"
+                                    />
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleSaveCustomer}
+                                    className="btn-secondary w-full py-1"
+                                >
+                                    Save Customer
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Doctor / Prescription (Collapsible Optional) */}
+                    <div className="border-t border-slate-100 pt-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowRxDetails((prev) => !prev)}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200/80 bg-slate-50/70 hover:bg-teal-50/50 hover:border-teal-300/70 text-xs transition"
+                        >
+                            <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                                <span>{showRxDetails ? '−' : '+'}</span>
+                                <span>Doctor &amp; Rx Photo</span>
+                                <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
+                            </span>
+                            <span className="text-[11px] font-medium text-teal-700">
+                                {doctorName || prescriptionNumber || prescriptionImageUrl
+                                    ? 'Added'
+                                    : showRxDetails
+                                        ? 'Hide'
+                                        : 'Show'}
+                            </span>
+                        </button>
+
+                        {showRxDetails && (
+                            <div className="mt-2 space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input
+                                        type="text"
+                                        placeholder="Doctor name (optional)"
+                                        value={doctorName}
+                                        onChange={(e) => setDoctorName(e.target.value)}
+                                        className="input-field"
+                                    />
+                                    <input
+                                        type="text"
+                                        placeholder="Rx / Prescription #"
+                                        value={prescriptionNumber}
+                                        onChange={(e) => setPrescriptionNumber(e.target.value)}
+                                        className="input-field"
+                                    />
+                                </div>
+                                <ImageUploadField
+                                    label="Prescription Photo (Optional)"
+                                    hint="Attach doctor slip for Schedule H/H1/X bills (PNG/JPG/WEBP • max 3MB)"
+                                    folder="prescriptions"
+                                    compact
+                                    value={prescriptionImageUrl}
+                                    onChange={setPrescriptionImageUrl}
+                                />
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Shopping Cart */}
+                    <div className="border-t border-slate-100 pt-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <h2 className="section-title text-sm text-slate-900">Shopping Cart</h2>
+                            <div className="flex items-center gap-1.5">
+                                <span className="pill">{cart.length} items</span>
+                                {cart.length > 0 && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={handleHoldBill}
+                                            className="ghost-button text-[11px] py-0.5 px-2 text-amber-700 border-amber-200 hover:bg-amber-50"
+                                            title="Park bill for later (F4)"
+                                        >
+                                            Hold
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setCart([])}
+                                            className="ghost-button text-[11px] py-0.5 px-2"
+                                        >
+                                            Clear
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="space-y-2 max-h-44 overflow-y-auto custom-scrollbar pr-1">
+                            {cart.length === 0 ? (
+                                <div className="text-center text-xs text-slate-400 py-4 border border-dashed border-slate-200 rounded-lg">
+                                    Cart is empty
+                                </div>
+                            ) : (
+                                cart.map((item) => (
+                                    <div key={item.medicineId} className="border border-slate-200 rounded-lg p-2 bg-slate-50/50">
+                                        <div className="flex justify-between items-start gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                {item.imageUrl && (
+                                                    <img
+                                                        src={resolveMediaUrl(item.imageUrl)}
+                                                        alt={item.medicineName}
+                                                        className="h-8 w-8 rounded-md object-cover border border-slate-200 bg-white shrink-0"
+                                                    />
+                                                )}
+                                                <div className="min-w-0">
+                                                    <p className="font-semibold text-xs text-slate-900 truncate">
+                                                        {item.medicineName}
+                                                    </p>
+                                                    <p className="font-mono text-[11px] text-slate-500 truncate">
+                                                        {formatCurrency(item.price)} × {item.quantity} • GST {item.gstRate}%
+                                                        {item.batchNumber ? ` • B:${item.batchNumber}` : ''}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => removeFromCart(item.medicineId)}
+                                                className="text-rose-600 text-[11px] font-semibold hover:text-rose-800 shrink-0"
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateQuantity(item.medicineId, item.quantity - 1)}
+                                                    className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 font-semibold text-xs"
+                                                >
+                                                    -
+                                                </button>
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    value={item.quantity}
+                                                    onChange={(e) => updateQuantity(item.medicineId, parseInt(e.target.value, 10))}
+                                                    className="input-field w-12 text-center py-0.5 text-xs font-mono"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateQuantity(item.medicineId, item.quantity + 1)}
+                                                    className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 font-semibold text-xs"
+                                                >
+                                                    +
+                                                </button>
+                                            </div>
+                                            <span className="font-mono tabular-nums text-xs font-semibold text-slate-900">
+                                                {formatCurrency(item.price * item.quantity)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Totals & Checkout */}
+                    <div ref={checkoutRef} className="mt-auto border-t border-slate-100 pt-2.5 space-y-2.5">
+                        <div className="space-y-1.5 text-xs">
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">
+                                    {gstMode === 'inclusive' ? 'MRP Subtotal' : 'Subtotal'}
+                                </span>
+                                <span className="font-mono tabular-nums font-medium">{formatCurrency(subtotal)}</span>
+                            </div>
+                            {gstMode === 'inclusive' && gst > 0 && (
+                                <div className="flex justify-between text-slate-500">
+                                    <span>Taxable Value</span>
+                                    <span className="font-mono tabular-nums font-medium">
+                                        {formatCurrency(Math.max(0, total - gst))}
+                                    </span>
+                                </div>
+                            )}
+                            <div className="flex justify-between text-teal-700">
+                                <span>{gstMode === 'inclusive' ? 'GST (Incl. CGST/SGST)' : 'GST (CGST + SGST)'}</span>
+                                <span className="font-mono tabular-nums font-semibold">{formatCurrency(gst)}</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 items-end pt-1">
+                                <div>
+                                    <div className="flex items-center justify-between gap-1 mb-1">
+                                        <label className="field-label">
+                                            Discount {discountType === 'percent' ? '%' : `(${settings?.currency || 'INR'})`}
+                                        </label>
+                                        <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (discountType !== 'percent') {
+                                                        setDiscountType('percent')
+                                                        setDiscount(0)
+                                                    }
+                                                }}
+                                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${
+                                                    discountType === 'percent'
+                                                        ? 'bg-teal-600 text-white'
+                                                        : 'text-slate-600 hover:text-slate-900'
+                                                }`}
+                                            >
+                                                %
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (discountType !== 'flat') {
+                                                        setDiscountType('flat')
+                                                        setDiscount(0)
+                                                    }
+                                                }}
+                                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${
+                                                    discountType === 'flat'
+                                                        ? 'bg-teal-600 text-white'
+                                                        : 'text-slate-600 hover:text-slate-900'
+                                                }`}
+                                            >
+                                                {settings?.currency || 'INR'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max={discountType === 'percent' ? 100 : subtotal || undefined}
+                                        step={discountType === 'percent' ? '1' : '0.01'}
+                                        value={discount}
+                                        onChange={(e) => {
+                                            const raw = Math.max(0, parseFloat(e.target.value) || 0)
+                                            if (discountType === 'percent') {
+                                                setDiscount(Math.min(100, raw))
+                                            } else {
+                                                setDiscount(subtotal > 0 ? Math.min(subtotal, raw) : raw)
+                                            }
+                                        }}
+                                        className="input-field font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label mb-1">Payment</label>
+                                    <select
+                                        value={paymentMethod}
+                                        onChange={(e) => {
+                                            setPaymentMethod(e.target.value)
+                                            if (e.target.value !== 'cash') setCashTendered('')
+                                        }}
+                                        className="input-field"
+                                    >
+                                        <option value="cash">Cash</option>
+                                        <option value="card">Card</option>
+                                        <option value="digital">Digital</option>
+                                        <option value="cheque">Cheque</option>
+                                    </select>
+                                </div>
+                            </div>
+                            {paymentMethod === 'cash' && total > 0 && (
+                                <div className="grid grid-cols-2 gap-2 items-end pt-0.5">
+                                    <div>
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className="field-label">Cash Received</label>
+                                            <button
+                                                type="button"
+                                                onClick={() => setCashTendered(total.toFixed(2))}
+                                                className="text-[10px] font-semibold text-teal-700 hover:underline"
+                                            >
+                                                Exact
+                                            </button>
+                                        </div>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder={total.toFixed(2)}
+                                            value={cashTendered}
+                                            onChange={(e) => setCashTendered(e.target.value)}
+                                            className="input-field font-mono"
+                                        />
+                                    </div>
+                                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right">
+                                        <p className="text-[10px] font-semibold uppercase text-slate-400">
+                                            {cashTendered !== '' && Number(cashTendered) < total ? 'Short' : 'Change'}
+                                        </p>
+                                        <p
+                                            className={`font-mono tabular-nums text-xs font-bold ${cashTendered === ''
+                                                    ? 'text-slate-500'
+                                                    : Number(cashTendered) >= total
+                                                        ? 'text-emerald-700'
+                                                        : 'text-rose-600'
+                                                }`}
+                                        >
+                                            {cashTendered === ''
+                                                ? formatCurrency(0)
+                                                : formatCurrency(Math.abs(Number(cashTendered) - total))}
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+                            {discountAmount > 0 && (
+                                <div className="flex justify-between text-[11px] text-rose-600">
+                                    <span>Discount Applied</span>
+                                    <span className="font-mono tabular-nums">-{formatCurrency(discountAmount)}</span>
+                                </div>
+                            )}
+                            <div className="flex justify-between text-sm font-bold border-t border-slate-200 pt-2">
+                                <span>Total Payable</span>
+                                <span className="font-mono tabular-nums text-teal-700">{formatCurrency(total)}</span>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={handleCheckout}
+                            disabled={loading || cart.length === 0}
+                            className="btn-primary w-full py-2"
+                        >
+                            {loading ? 'Processing...' : 'Complete Checkout'}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {showPDFOption && lastSale && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                    <div className="surface-card p-5 max-w-md w-full space-y-4">
+                        <div>
+                            <p className="field-label">Invoice Ready</p>
+                            <h2 className="section-title text-xl text-slate-900 mt-1">Sale Completed</h2>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-sm">
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">Bill Number</span>
+                                <span className="font-mono font-semibold text-slate-900">{lastSale.billNumber}</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">Total Amount</span>
+                                <span className="font-mono font-bold text-teal-700">{formatCurrency(lastSale.totalAmount)}</span>
+                            </div>
+                        </div>
+                        <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => printThermalReceipt(lastSale, settings)}
+                                    className="btn-dark w-full"
+                                >
+                                    Print Receipt (80mm)
+                                </button>
+                                <button type="button" onClick={handleDownloadPDF} className="btn-primary w-full">
+                                    Download PDF Invoice
+                                </button>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => shareBillOnWhatsApp(lastSale, settings, customerPhone)}
+                                className="btn-success w-full"
+                            >
+                                Share Bill on WhatsApp
+                            </button>
+                            {settings?.emailEnabled && (
+                                <div className="space-y-1.5">
+                                    <label className="field-label">Send to Email</label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="email"
+                                            placeholder="Enter email"
+                                            value={customerEmail}
+                                            onChange={(e) => setCustomerEmail(e.target.value)}
+                                            className="input-field"
+                                        />
+                                        <button type="button" onClick={handleSendEmail} className="btn-success">
+                                            Send
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowPDFOption(false)
+                                    setLastSale(null)
+                                    setCustomerName('')
+                                    setCustomerEmail('')
+                                    setCustomerPhone('')
+                                    setSelectedCustomer(null)
+                                    setShowCustomerForm(false)
+                                }}
+                                className="btn-secondary w-full"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            <Modal
+                open={showHeldModal}
+                onClose={() => setShowHeldModal(false)}
+                maxWidth="max-w-lg"
+                eyebrow="Counter Queue"
+                title={`Held / Parked Bills (${heldBills.length})`}
+                subtitle="Resume a parked bill into the active cart or remove it."
+            >
+                {heldBills.length === 0 ? (
+                    <p className="text-sm text-slate-500 py-4 text-center">
+                        No bills are currently on hold. Click Hold (or press F4) while items are in the cart.
+                    </p>
+                ) : (
+                    <div className="space-y-2.5 max-h-80 overflow-y-auto custom-scrollbar pr-1">
+                        {heldBills.map((held) => (
+                            <div
+                                key={held.id}
+                                className="border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50"
+                            >
+                                <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-slate-900 truncate">
+                                        {held.selectedCustomer?.name || held.customerName || 'Walk-in Customer'}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                        {held.cart?.length || 0} items •{' '}
+                                        <span className="font-mono font-semibold text-teal-700">
+                                            {formatCurrency(held.total)}
+                                        </span>{' '}
+                                        • {new Date(held.createdAt).toLocaleTimeString()}
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleResumeHeldBill(held)}
+                                        className="btn-primary py-1 px-2.5 text-xs"
+                                    >
+                                        Resume
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDeleteHeldBill(held.id)}
+                                        className="btn-secondary py-1 px-2.5 text-xs text-rose-600"
+                                    >
+                                        Remove
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </Modal>
+        </div>
+    )
+}

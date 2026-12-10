@@ -1,0 +1,870 @@
+import React, { useState, useEffect } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { saleAPI, resolveMediaUrl } from '../services/api'
+import { formatCurrency } from '../utils/format'
+import { printThermalReceipt } from '../utils/thermalPrint'
+import { shareBillOnWhatsApp } from '../utils/whatsappShare'
+import { exportToCSV } from '../utils/csvExport'
+import { useSettings } from '../context/SettingsContext'
+import { useAuth } from '../context/AuthContext'
+import { useUI } from '../context/UIContext'
+import Pagination from '../components/common/Pagination'
+import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
+import Modal from '../components/common/Modal'
+import { TableSkeleton } from '../components/common/Skeleton'
+
+const formatDoctorName = (raw) => {
+    const clean = String(raw || '').trim()
+    if (!clean) return ''
+    const withoutPrefix = clean.replace(/^dr\.?\s+/i, '')
+    const titled = withoutPrefix
+        .split(/\s+/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ')
+    return `Dr. ${titled}`
+}
+
+export default function Sales() {
+    const navigate = useNavigate()
+    const { user } = useAuth()
+    const isAdmin = user?.role === 'admin'
+    const { settings } = useSettings()
+    const { toast, confirm } = useUI()
+    const [sales, setSales] = useState([])
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState('')
+    const [success, setSuccess] = useState('')
+    const [search, setSearch] = useState('')
+    const [statusFilter, setStatusFilter] = useState('')
+    const [paymentFilter, setPaymentFilter] = useState('')
+    const [searchParams] = useSearchParams()
+    const todayParam = searchParams.get('today') === 'true'
+    const todayStr = new Date().toISOString().split('T')[0]
+    const [startDate, setStartDate] = useState(todayParam ? todayStr : '')
+    const [endDate, setEndDate] = useState(todayParam ? todayStr : '')
+
+    useEffect(() => {
+        if (todayParam) {
+            const today = new Date().toISOString().split('T')[0]
+            setStartDate(today)
+            setEndDate(today)
+            setPage(1)
+        }
+    }, [todayParam])
+    const [selectedSale, setSelectedSale] = useState(null)
+    const [returnSale, setReturnSale] = useState(null)
+    const [returnQuantities, setReturnQuantities] = useState({})
+    const [returnReason, setReturnReason] = useState('')
+    const [returning, setReturning] = useState(false)
+    const [emailInput, setEmailInput] = useState('')
+    const [sendingEmail, setSendingEmail] = useState(false)
+    const [page, setPage] = useState(1)
+    const [limit, setLimit] = useState(10)
+    const [pagination, setPagination] = useState({ total: 0, totalPages: 1 })
+    const [summary, setSummary] = useState({
+        completedRevenue: 0,
+        completedCount: 0,
+        cancelledCount: 0,
+        totalGST: 0,
+        totalDiscount: 0,
+        avgBillValue: 0,
+        todayRevenue: 0,
+    })
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            fetchSales()
+        }, 250)
+        return () => clearTimeout(timer)
+    }, [search, statusFilter, paymentFilter, startDate, endDate, page, limit])
+
+    const fetchSales = async () => {
+        try {
+            setLoading(true)
+            const params = { page, limit }
+            if (search.trim()) params.search = search.trim()
+            if (statusFilter) params.status = statusFilter
+            if (paymentFilter) params.paymentMethod = paymentFilter
+            if (startDate) params.startDate = startDate
+            if (endDate) params.endDate = endDate
+
+            const response = await saleAPI.getAll(params)
+            setSales(response.data?.data || [])
+            setPagination(response.data?.pagination || { total: 0, totalPages: 1 })
+            setSummary(response.data?.summary || { completedRevenue: 0 })
+            setError('')
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to load sales')
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    const handleDownloadPDF = async (sale) => {
+        try {
+            const response = await saleAPI.downloadPDF(sale._id)
+            const url = window.URL.createObjectURL(new Blob([response.data]))
+            const link = document.createElement('a')
+            link.href = url
+            link.setAttribute('download', `Invoice_${sale.billNumber}.pdf`)
+            document.body.appendChild(link)
+            link.click()
+            link.parentNode.removeChild(link)
+        } catch (err) {
+            setError('Failed to download invoice PDF')
+        }
+    }
+
+    const handleCancelSale = async (sale) => {
+        const ok = await confirm({
+            title: 'Cancel Bill',
+            message: `Cancel bill ${sale.billNumber} and restore medicine stock?`,
+            confirmLabel: 'Cancel Bill',
+            tone: 'danger',
+        })
+        if (!ok) return
+        try {
+            setError('')
+            await saleAPI.cancelSale(sale._id)
+            const msg = `Bill ${sale.billNumber} cancelled and stock restored.`
+            setSuccess(msg)
+            toast.success(msg)
+            if (selectedSale?._id === sale._id) {
+                setSelectedSale((prev) => ({ ...prev, status: 'cancelled' }))
+            }
+            fetchSales()
+        } catch (err) {
+            const msg = err.response?.data?.message || 'Failed to cancel sale'
+            setError(msg)
+            toast.error(msg)
+        }
+    }
+
+    const handleSendEmail = async () => {
+        if (!emailInput.trim()) {
+            setError('Please enter a valid email address')
+            toast.warning('Please enter a valid email address')
+            return
+        }
+        try {
+            setSendingEmail(true)
+            setError('')
+            await saleAPI.sendEmail(selectedSale._id, emailInput.trim())
+            const msg = `Invoice sent to ${emailInput.trim()}`
+            setSuccess(msg)
+            toast.success(msg)
+        } catch (err) {
+            const msg = err.response?.data?.message || 'Failed to send invoice email'
+            setError(msg)
+            toast.error(msg)
+        } finally {
+            setSendingEmail(false)
+        }
+    }
+
+    const openDetails = (sale) => {
+        setSelectedSale(sale)
+        setEmailInput(sale.customerEmail || sale.customerId?.email || '')
+    }
+
+    const openReturnModal = (sale) => {
+        const initialQty = {}
+        ;(sale.items || []).forEach((it) => {
+            const medId = it.medicineId?._id || it.medicineId
+            initialQty[medId] = 0
+        })
+        setReturnQuantities(initialQty)
+        setReturnReason('')
+        setReturnSale(sale)
+    }
+
+    const estimatedReturnRefund = (() => {
+        if (!returnSale) return 0
+        const isInclusive = returnSale.gstMode === 'inclusive'
+        const subtotalSum = (returnSale.items || []).reduce(
+            (sum, it) => sum + Number(it.subtotal || 0),
+            0
+        )
+        const discountFactor =
+            subtotalSum > 0
+                ? Math.max(0, (subtotalSum - Number(returnSale.discount || 0)) / subtotalSum)
+                : 1
+        return (returnSale.items || []).reduce((sum, it) => {
+            const medId = it.medicineId?._id || it.medicineId
+            const qty = Number(returnQuantities[medId] || 0)
+            if (qty <= 0) return sum
+            const origQty = Math.max(1, Number(it.quantity || 1))
+            const unitGst = Number(it.gstAmount || 0) / origQty
+            const netLineSubtotal = Number(it.price || 0) * qty * discountFactor
+            return sum + (isInclusive ? netLineSubtotal : netLineSubtotal + unitGst * qty)
+        }, 0)
+    })()
+
+    const handleProcessReturn = async (e) => {
+        e.preventDefault()
+        if (!returnSale) return
+        const itemsToReturn = Object.entries(returnQuantities)
+            .map(([medicineId, qty]) => ({ medicineId, quantity: Number(qty || 0) }))
+            .filter((entry) => entry.quantity > 0)
+
+        if (itemsToReturn.length === 0) {
+            toast.warning('Enter at least 1 item quantity to return')
+            return
+        }
+
+        try {
+            setReturning(true)
+            const { data } = await saleAPI.returnItems(returnSale._id, {
+                items: itemsToReturn,
+                reason: returnReason,
+            })
+            toast.success(`Processed return for ${returnSale.billNumber} & restored stock`)
+            if (selectedSale?._id === data._id) {
+                setSelectedSale(data)
+            }
+            setReturnSale(null)
+            fetchSales()
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to process return')
+        } finally {
+            setReturning(false)
+        }
+    }
+
+    const handleExportSales = async () => {
+        try {
+            const params = {}
+            if (search.trim()) params.search = search.trim()
+            if (statusFilter) params.status = statusFilter
+            if (paymentFilter) params.paymentMethod = paymentFilter
+            if (startDate) params.startDate = startDate
+            if (endDate) params.endDate = endDate
+
+            const response = await saleAPI.getAll(params)
+            const rows = Array.isArray(response.data) ? response.data : response.data?.data || []
+            if (rows.length === 0) {
+                toast.warning('No sales records to export')
+                return
+            }
+
+            exportToCSV(
+                `sales-export-${new Date().toISOString().split('T')[0]}.csv`,
+                ['Bill Number', 'Date', 'Customer', 'Items', 'Payment', 'Discount', 'GST', 'Total', 'Status'],
+                rows.map((s) => [
+                    s.billNumber,
+                    s.createdAt ? new Date(s.createdAt).toLocaleString() : '',
+                    s.customerName || s.customerId?.name || 'Walk-in',
+                    s.items?.length || 0,
+                    s.paymentMethod,
+                    s.discount || 0,
+                    s.gstAmount || s.tax || 0,
+                    s.totalAmount || 0,
+                    s.status,
+                ])
+            )
+            toast.success(`Exported ${rows.length} sales to CSV`)
+        } catch (err) {
+            toast.error('Failed to export sales CSV')
+        }
+    }
+
+    const completedRevenue = summary.completedRevenue || 0
+
+    return (
+        <div className="page-shell">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-1">
+                <div>
+                    <h1 className="section-title text-lg sm:text-xl text-slate-900">
+                        Sales & Invoices
+                    </h1>
+                    <p className="text-[11px] text-slate-500">
+                        Review past bills, download or email PDF invoices, and process cancellations.
+                    </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <span className="pill">{pagination.total} bills</span>
+                    <span className="pill bg-teal-50 text-teal-700 font-mono">
+                        Net: {formatCurrency(completedRevenue)}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={handleExportSales}
+                        className="btn-secondary text-xs"
+                    >
+                        Export CSV
+                    </button>
+                </div>
+            </div>
+
+            {error && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm">
+                    {error}
+                </div>
+            )}
+            {success && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-xl text-sm">
+                    {success}
+                </div>
+            )}
+
+            <ModuleStatsGrid
+                items={[
+                    {
+                        label: 'Completed Revenue',
+                        value: formatCurrency(summary.completedRevenue),
+                        sub: `${summary.completedCount || 0} completed bills`,
+                        tone: 'teal',
+                        icon: StatsIcons.currency,
+                        active: statusFilter === 'completed',
+                        onClick: () => {
+                            setStatusFilter(statusFilter === 'completed' ? '' : 'completed')
+                            setPage(1)
+                        },
+                    },
+                    {
+                        label: 'Average Bill',
+                        value: formatCurrency(summary.avgBillValue),
+                        sub: `Today: ${formatCurrency(summary.todayRevenue)}`,
+                        tone: 'sky',
+                        icon: StatsIcons.receipt,
+                        active: startDate === todayStr && endDate === todayStr,
+                        actionLabel: startDate === todayStr && endDate === todayStr ? 'Today Active' : 'Today',
+                        onClick: () => {
+                            if (startDate === todayStr && endDate === todayStr) {
+                                setStartDate('')
+                                setEndDate('')
+                            } else {
+                                setStartDate(todayStr)
+                                setEndDate(todayStr)
+                            }
+                            setPage(1)
+                        },
+                    },
+                    {
+                        label: 'GST Collected',
+                        value: formatCurrency(summary.totalGST),
+                        sub: `Discounts: ${formatCurrency(summary.totalDiscount)}`,
+                        tone: 'emerald',
+                        icon: StatsIcons.check,
+                        actionLabel: 'View Report',
+                        onClick: () => navigate('/reports?tab=gst'),
+                    },
+                    {
+                        label: 'Cancelled Bills',
+                        value: summary.cancelledCount || 0,
+                        sub: 'Inventory restored',
+                        tone: 'rose',
+                        icon: StatsIcons.alert,
+                        active: statusFilter === 'cancelled',
+                        onClick: () => {
+                            setStatusFilter(statusFilter === 'cancelled' ? '' : 'cancelled')
+                            setPage(1)
+                        },
+                    },
+                ]}
+            />
+
+            <div className="surface-card p-2.5 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                    <input
+                        type="text"
+                        placeholder="Search bill #, customer..."
+                        value={search}
+                        onChange={(e) => {
+                            setSearch(e.target.value)
+                            setPage(1)
+                        }}
+                        className="input-field"
+                    />
+                    <select
+                        value={statusFilter}
+                        onChange={(e) => {
+                            setStatusFilter(e.target.value)
+                            setPage(1)
+                        }}
+                        className="input-field"
+                    >
+                        <option value="">All Statuses</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                    <select
+                        value={paymentFilter}
+                        onChange={(e) => {
+                            setPaymentFilter(e.target.value)
+                            setPage(1)
+                        }}
+                        className="input-field"
+                    >
+                        <option value="">All Payments</option>
+                        <option value="cash">Cash</option>
+                        <option value="card">Card</option>
+                        <option value="digital">Digital</option>
+                        <option value="cheque">Cheque</option>
+                    </select>
+                    <input
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => {
+                            setStartDate(e.target.value)
+                            setPage(1)
+                        }}
+                        className="input-field"
+                        title="From Date"
+                    />
+                    <input
+                        type="date"
+                        value={endDate}
+                        onChange={(e) => {
+                            setEndDate(e.target.value)
+                            setPage(1)
+                        }}
+                        className="input-field"
+                        title="To Date"
+                    />
+                </div>
+                {(search || statusFilter || paymentFilter || startDate || endDate) && (
+                    <div className="flex justify-end">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSearch('')
+                                setStatusFilter('')
+                                setPaymentFilter('')
+                                setStartDate('')
+                                setEndDate('')
+                                setPage(1)
+                            }}
+                            className="btn-secondary text-xs py-1 px-2.5"
+                        >
+                            Clear Filters
+                        </button>
+                    </div>
+                )}
+
+                {loading ? (
+                    <TableSkeleton rows={6} cols={6} />
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full">
+                            <thead>
+                                <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                                    <th className="text-left py-2.5 px-3">Bill No</th>
+                                    <th className="text-left py-2.5 px-3">Customer</th>
+                                    <th className="text-left py-2.5 px-3">Date</th>
+                                    <th className="text-left py-2.5 px-3">Payment</th>
+                                    <th className="text-right py-2.5 px-3">Total</th>
+                                    <th className="text-center py-2.5 px-3">Status</th>
+                                    <th className="text-center py-2.5 px-3">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {sales.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="7" className="text-center py-8 text-sm text-slate-500">
+                                            No sales found matching filters.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    sales.map((sale) => (
+                                        <tr key={sale._id} className="table-row border-b border-slate-100 last:border-b-0">
+                                            <td className="py-2.5 px-3 font-mono font-semibold text-sm text-slate-800 whitespace-nowrap">
+                                                <span>{sale.billNumber}</span>
+                                                {sale.prescriptionImageUrl && (
+                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200/80 font-sans text-[10px] font-semibold">
+                                                        Rx Photo
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-sm text-slate-700">
+                                                {sale.customerName || sale.customerId?.name || 'Walk-in Customer'}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-xs text-slate-500 whitespace-nowrap">
+                                                {new Date(sale.createdAt).toLocaleString()}
+                                            </td>
+                                            <td className="py-2.5 px-3 capitalize text-sm text-slate-600 whitespace-nowrap">
+                                                {sale.paymentMethod}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-sm font-semibold text-slate-900 whitespace-nowrap">
+                                                {formatCurrency(sale.totalAmount)}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-1">
+                                                    <span
+                                                        className={`badge ${sale.status === 'completed'
+                                                            ? 'badge-success'
+                                                            : sale.status === 'cancelled'
+                                                                ? 'badge-danger'
+                                                                : 'badge-warning'
+                                                            }`}
+                                                    >
+                                                        {sale.status}
+                                                    </span>
+                                                    {sale.status === 'completed' && Number(sale.refundedAmount || 0) > 0 && (
+                                                        <span className="badge badge-warning">Partial Return</span>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openDetails(sale)}
+                                                        className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                    >
+                                                        View
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => printThermalReceipt(sale, settings)}
+                                                        className="text-slate-700 hover:text-slate-900 text-xs font-semibold"
+                                                    >
+                                                        Print
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDownloadPDF(sale)}
+                                                        className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                    >
+                                                        PDF
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => shareBillOnWhatsApp(sale, settings)}
+                                                        className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold"
+                                                        title="Share bill on WhatsApp"
+                                                    >
+                                                        WhatsApp
+                                                    </button>
+                                                    {isAdmin && sale.status === 'completed' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleCancelSale(sale)}
+                                                            className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                        <Pagination
+                            page={page}
+                            totalPages={pagination.totalPages}
+                            total={pagination.total}
+                            limit={limit}
+                            onPageChange={setPage}
+                            onLimitChange={(nextLimit) => {
+                                setLimit(nextLimit)
+                                setPage(1)
+                            }}
+                        />
+                    </div>
+                )}
+            </div>
+
+            {selectedSale && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+                    <div className="surface-card max-w-2xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+                        <div className="flex items-start justify-between gap-4">
+                            <div>
+                                <p className="field-label">Invoice Details</p>
+                                <h3 className="section-title font-mono text-xl text-slate-900 mt-1">
+                                    {selectedSale.billNumber}
+                                </h3>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    {new Date(selectedSale.createdAt).toLocaleString()} • Staff:{' '}
+                                    {selectedSale.staffId?.name || 'N/A'}
+                                    {selectedSale.doctorName ? ` • ${formatDoctorName(selectedSale.doctorName)}` : ''}
+                                    {selectedSale.prescriptionNumber ? ` (Rx: ${selectedSale.prescriptionNumber})` : ''}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedSale(null)}
+                                className="btn-secondary text-xs"
+                            >
+                                Close
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                            <div className="border border-slate-200 rounded-xl p-3">
+                                <p className="text-xs text-slate-400">Customer</p>
+                                <p className="font-semibold text-slate-800 mt-1 truncate">
+                                    {selectedSale.customerName || selectedSale.customerId?.name || 'Walk-in'}
+                                </p>
+                            </div>
+                            <div className="border border-slate-200 rounded-xl p-3">
+                                <p className="text-xs text-slate-400">Payment</p>
+                                <p className="font-semibold text-slate-800 capitalize mt-1">
+                                    {selectedSale.paymentMethod}
+                                </p>
+                            </div>
+                            <div className="border border-slate-200 rounded-xl p-3">
+                                <p className="text-xs text-slate-400">
+                                    {selectedSale.gstMode === 'inclusive' ? 'GST (Incl.) & Discount' : 'GST & Discount'}
+                                </p>
+                                <div className="font-mono text-xs font-semibold text-slate-800 mt-1 space-y-0.5">
+                                    <div>
+                                        {selectedSale.gstMode === 'inclusive'
+                                            ? `${formatCurrency(selectedSale.gstAmount)} incl.`
+                                            : `+${formatCurrency(selectedSale.gstAmount)}`}
+                                    </div>
+                                    <div className={Number(selectedSale.discount || 0) > 0 ? 'text-amber-700' : 'text-slate-400'}>
+                                        Disc: -{formatCurrency(selectedSale.discount)}
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="border border-slate-200 rounded-xl p-3">
+                                <p className="text-xs text-slate-400">Total</p>
+                                <p className="font-mono font-bold text-teal-700 mt-1">
+                                    {formatCurrency(selectedSale.totalAmount)}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="border border-slate-200 rounded-xl overflow-hidden">
+                            <table className="w-full text-sm">
+                                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                    <tr>
+                                        <th className="text-left py-2.5 px-3">Medicine</th>
+                                        <th className="text-right py-2.5 px-3">Qty</th>
+                                        <th className="text-right py-2.5 px-3">Price</th>
+                                        <th className="text-right py-2.5 px-3">Subtotal</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {selectedSale.items?.map((item, idx) => (
+                                        <tr key={idx} className="border-t border-slate-100">
+                                            <td className="py-2.5 px-3 font-medium">
+                                                {item.medicineName}
+                                                {Number(item.returnedQuantity || 0) > 0 && (
+                                                    <span className="badge badge-warning ml-1.5 text-[10px]">
+                                                        Returned: {item.returnedQuantity}
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-right font-mono">{item.quantity}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono">{formatCurrency(item.price)}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono font-semibold">
+                                                {formatCurrency(item.subtotal)}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {selectedSale.prescriptionImageUrl && (
+                            <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <img
+                                        src={resolveMediaUrl(selectedSale.prescriptionImageUrl)}
+                                        alt="Doctor Prescription"
+                                        className="h-12 w-12 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                                    />
+                                    <div className="min-w-0">
+                                        <p className="field-label text-teal-800">Attached Prescription</p>
+                                        <p className="text-xs text-slate-600 truncate">
+                                            {selectedSale.doctorName ? formatDoctorName(selectedSale.doctorName) : 'Doctor slip'}
+                                            {selectedSale.prescriptionNumber ? ` • Rx #${selectedSale.prescriptionNumber}` : ''}
+                                        </p>
+                                    </div>
+                                </div>
+                                <a
+                                    href={resolveMediaUrl(selectedSale.prescriptionImageUrl)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-secondary text-xs shrink-0"
+                                >
+                                    View Full
+                                </a>
+                            </div>
+                        )}
+
+                        {Array.isArray(selectedSale.returns) && selectedSale.returns.length > 0 && (
+                            <div className="border border-amber-200 bg-amber-50/50 rounded-xl p-3 space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <p className="field-label text-amber-800">Return History</p>
+                                    <span className="font-mono text-xs font-bold text-amber-800">
+                                        Total Refunded: {formatCurrency(selectedSale.refundedAmount)}
+                                    </span>
+                                </div>
+                                <div className="space-y-1.5 text-xs text-slate-700">
+                                    {selectedSale.returns.map((ret, idx) => (
+                                        <div key={idx} className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/70 pt-1.5">
+                                            <span>
+                                                {ret.creditNoteNumber && (
+                                                    <span className="font-mono font-semibold text-amber-900 mr-1.5">
+                                                        {ret.creditNoteNumber} •
+                                                    </span>
+                                                )}
+                                                {new Date(ret.returnedAt).toLocaleString()}
+                                                {ret.reason ? ` — ${ret.reason}` : ''}
+                                                {' ('}
+                                                {(ret.items || []).map((i) => `${i.medicineName} ×${i.quantity}`).join(', ')}
+                                                {')'}
+                                            </span>
+                                            <span className="font-mono font-semibold text-amber-800">
+                                                -{formatCurrency(ret.refundAmount)}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => printThermalReceipt(selectedSale, settings)}
+                                className="btn-dark text-xs px-3 py-1.5 whitespace-nowrap"
+                            >
+                                Print 80mm
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleDownloadPDF(selectedSale)}
+                                className="btn-primary text-xs px-3 py-1.5 whitespace-nowrap"
+                            >
+                                Download PDF
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => shareBillOnWhatsApp(selectedSale, settings)}
+                                className="btn-success text-xs px-3 py-1.5 whitespace-nowrap"
+                            >
+                                WhatsApp
+                            </button>
+                            {selectedSale.status === 'completed' && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => openReturnModal(selectedSale)}
+                                        className="btn-warning text-xs px-3 py-1.5 whitespace-nowrap"
+                                    >
+                                        Return Items
+                                    </button>
+                                    {isAdmin && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleCancelSale(selectedSale)}
+                                            className="btn-danger text-xs px-3 py-1.5 whitespace-nowrap"
+                                        >
+                                            Cancel Bill
+                                        </button>
+                                    )}
+                                </>
+                            )}
+                        </div>
+
+                        {settings?.emailEnabled && (
+                            <div className="pt-3 border-t border-slate-200 flex gap-2">
+                                <input
+                                    type="email"
+                                    placeholder="Customer email"
+                                    value={emailInput}
+                                    onChange={(e) => setEmailInput(e.target.value)}
+                                    className="input-field flex-1"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={handleSendEmail}
+                                    disabled={sendingEmail}
+                                    className="btn-success"
+                                >
+                                    {sendingEmail ? 'Sending...' : 'Email Invoice'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            <Modal
+                open={Boolean(returnSale)}
+                onClose={() => setReturnSale(null)}
+                maxWidth="max-w-xl"
+                eyebrow="Sales Return"
+                title={`Return Items — ${returnSale?.billNumber || ''}`}
+                subtitle="Select return quantities below. Stock will be restored automatically."
+            >
+                {returnSale && (
+                    <form onSubmit={handleProcessReturn} className="space-y-4">
+                        <div className="border border-slate-200 rounded-xl overflow-hidden">
+                            <table className="w-full text-xs sm:text-sm">
+                                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                    <tr>
+                                        <th className="text-left py-2 px-3">Medicine</th>
+                                        <th className="text-right py-2 px-3">Sold</th>
+                                        <th className="text-right py-2 px-3">Remaining</th>
+                                        <th className="text-right py-2 px-3">Return Qty</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {(returnSale.items || []).map((it, idx) => {
+                                        const medId = it.medicineId?._id || it.medicineId
+                                        const remaining = Math.max(0, Number(it.quantity || 0) - Number(it.returnedQuantity || 0))
+                                        return (
+                                            <tr key={idx} className="border-t border-slate-100">
+                                                <td className="py-2 px-3 font-medium text-slate-800">{it.medicineName}</td>
+                                                <td className="py-2 px-3 text-right font-mono">{it.quantity}</td>
+                                                <td className="py-2 px-3 text-right font-mono text-teal-700">{remaining}</td>
+                                                <td className="py-2 px-3 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max={remaining}
+                                                        disabled={remaining === 0}
+                                                        value={returnQuantities[medId] ?? 0}
+                                                        onChange={(e) => {
+                                                            const next = Math.min(remaining, Math.max(0, Number(e.target.value || 0)))
+                                                            setReturnQuantities((prev) => ({ ...prev, [medId]: next }))
+                                                        }}
+                                                        className="input-field w-20 text-right font-mono"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        )
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div>
+                            <label className="field-label mb-1">Return Reason (Optional)</label>
+                            <input
+                                type="text"
+                                placeholder="e.g. Patient changed prescription / damaged strip"
+                                value={returnReason}
+                                onChange={(e) => setReturnReason(e.target.value)}
+                                className="input-field"
+                            />
+                        </div>
+
+                        <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm">
+                            <span className="font-medium text-amber-900">Estimated Refund</span>
+                            <span className="font-mono font-bold text-amber-900">
+                                {formatCurrency(estimatedReturnRefund)}
+                            </span>
+                        </div>
+
+                        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button type="button" onClick={() => setReturnSale(null)} className="btn-secondary">
+                                Cancel
+                            </button>
+                            <button type="submit" disabled={returning} className="btn-warning">
+                                {returning ? 'Processing...' : 'Process Return'}
+                            </button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
+        </div>
+    )
+}

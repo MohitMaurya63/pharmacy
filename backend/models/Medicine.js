@@ -1,0 +1,112 @@
+const mongoose = require('mongoose');
+
+const medicineSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    category: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    batchNumber: {
+      type: String,
+      required: true,
+    },
+    price: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    quantity: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    expiryDate: {
+      type: Date,
+      required: true,
+    },
+    supplier: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Supplier',
+      required: true,
+    },
+    description: {
+      type: String,
+      default: '',
+    },
+    isExpired: {
+      type: Boolean,
+      default: false,
+    },
+    reorderLevel: {
+      type: Number,
+      default: 10,
+    },
+    gstRate: {
+      type: Number,
+      default: 18,
+      min: 0,
+      max: 100,
+    },
+    barcode: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
+    purchasePrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    mrp: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    hsnCode: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    rackLocation: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    manufacturer: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    genericSalt: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    scheduleType: {
+      type: String,
+      enum: ['OTC', 'H', 'H1', 'X'],
+      default: 'OTC',
+    },
+    imageUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+  },
+  { timestamps: true }
+);
+
+medicineSchema.index({ batchNumber: 1, supplier: 1 }, { unique: true });
+medicineSchema.index({ expiryDate: 1 });
+medicineSchema.index({ category: 1, quantity: 1 });
+medicineSchema.index({ name: 1 });
+medicineSchema.index({ genericSalt: 1 });
+
+module.exports = mongoose.model('Medicine', medicineSchema);
