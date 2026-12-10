@@ -889,6 +889,9 @@ export default function Medicines() {
                                 placeholder="Auto if blank"
                                 value={formData.barcode}
                                 onChange={handleChange}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') e.preventDefault()
+                                }}
                                 className="input-field font-mono"
                             />
                         </div>
