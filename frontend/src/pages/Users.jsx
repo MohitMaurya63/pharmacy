@@ -719,7 +719,7 @@ export default function Users() {
 
             {isAdmin && adminTab === 'team' && (
                 <div className="surface-card p-2.5 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
                         <input
                             type="text"
                             placeholder="Search name or email..."
@@ -728,7 +728,7 @@ export default function Users() {
                                 setSearchTerm(e.target.value)
                                 setPage(1)
                             }}
-                            className="input-field flex-1 min-w-[200px] w-auto"
+                            className="input-field col-span-2 sm:flex-1 sm:min-w-[200px] sm:w-auto"
                         />
                         <select
                             value={roleFilter}
@@ -736,7 +736,7 @@ export default function Users() {
                                 setRoleFilter(e.target.value)
                                 setPage(1)
                             }}
-                            className="input-field w-32 shrink-0"
+                            className="input-field w-full sm:w-32 shrink-0"
                         >
                             <option value="">All Roles</option>
                             <option value="admin">Admin</option>
@@ -748,7 +748,7 @@ export default function Users() {
                                 setStatusFilter(e.target.value)
                                 setPage(1)
                             }}
-                            className="input-field w-32 shrink-0"
+                            className="input-field w-full sm:w-32 shrink-0"
                         >
                             <option value="">All Status</option>
                             <option value="true">Active</option>

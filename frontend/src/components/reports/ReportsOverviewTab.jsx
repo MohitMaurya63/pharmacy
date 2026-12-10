@@ -79,7 +79,7 @@ export default function ReportsOverviewTab({
     return (
         <div className="space-y-1.5">
             {/* Row 1: 4 Executive KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                 <ReportKpiCard
                     delay={0}
                     tone="teal"

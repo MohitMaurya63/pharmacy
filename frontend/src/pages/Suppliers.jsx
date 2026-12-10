@@ -508,7 +508,7 @@ export default function Suppliers() {
             </Modal>
 
             <div className="surface-card p-2.5 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
                     <input
                         type="text"
                         placeholder="Search name, phone, city, GST..."
@@ -517,7 +517,7 @@ export default function Suppliers() {
                             setSearchTerm(e.target.value)
                             setPage(1)
                         }}
-                        className="input-field flex-1 min-w-[200px] w-auto"
+                        className="input-field col-span-2 sm:flex-1 sm:min-w-[200px] sm:w-auto"
                     />
                         <select
                             value={statusFilter}
@@ -525,7 +525,7 @@ export default function Suppliers() {
                                 setStatusFilter(e.target.value)
                                 setPage(1)
                             }}
-                            className="input-field w-36 shrink-0"
+                            className="input-field w-full sm:w-36 shrink-0"
                         >
                             <option value="">All Statuses</option>
                             <option value="true">Active</option>
@@ -537,7 +537,7 @@ export default function Suppliers() {
                                 setGstFilter(e.target.value)
                                 setPage(1)
                             }}
-                            className="input-field w-36 shrink-0"
+                            className="input-field w-full sm:w-36 shrink-0"
                         >
                             <option value="">All GST</option>
                             <option value="true">GST Registered</option>

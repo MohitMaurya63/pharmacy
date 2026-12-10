@@ -551,26 +551,26 @@ export default function Dashboard() {
             )}
 
             {/* Section B: Two-Tier Bento KPI System */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
                 {statCards.map((card) => (
                     <Link
                         key={card.title}
                         to={card.to}
-                        className="group relative overflow-hidden rounded-xl bg-white border border-slate-200/90 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-teal-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 block"
+                        className="group relative overflow-hidden rounded-xl bg-white border border-slate-200/90 p-2.5 sm:p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-teal-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 block"
                     >
                         <div className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${card.bar}`} />
-                        <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                 <span
-                                    className={`h-7 w-7 rounded-lg border flex items-center justify-center shrink-0 ${card.iconBg}`}
+                                    className={`h-6 w-6 sm:h-7 sm:w-7 rounded-lg border flex items-center justify-center shrink-0 ${card.iconBg}`}
                                 >
                                     {card.icon}
                                 </span>
-                                <p className="field-label truncate">{card.title}</p>
+                                <p className="field-label text-[10px] sm:text-[11px] truncate">{card.title}</p>
                             </div>
-                            <div className="shrink-0">{card.badge}</div>
+                            <div className="shrink-0 hidden sm:block">{card.badge}</div>
                         </div>
-                        <p className="font-mono tabular-nums text-xl font-bold text-slate-900 mt-2 tracking-tight">
+                        <p className="font-mono tabular-nums text-base sm:text-xl font-bold text-slate-900 mt-1.5 sm:mt-2 tracking-tight truncate">
                             {card.value}
                         </p>
                         {card.footer}
@@ -579,7 +579,7 @@ export default function Dashboard() {
             </div>
 
             {/* Secondary Telemetry Ribbon */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
                 <Link
                     to="/medicines"
                     className="rounded-xl bg-gradient-to-r from-white to-slate-50/80 border border-slate-200/80 px-3 py-2.5 flex items-center justify-between gap-2.5 hover:border-teal-300 hover:shadow-sm transition"

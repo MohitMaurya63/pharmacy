@@ -681,7 +681,7 @@ export default function Purchases() {
                     </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
                     <input
                         type="text"
                         placeholder="Search PO #, supplier, medicine..."
@@ -690,7 +690,7 @@ export default function Purchases() {
                             setSearchTerm(e.target.value)
                             setPage(1)
                         }}
-                        className="input-field"
+                        className="input-field col-span-2 lg:col-span-1"
                     />
                     <select
                         value={supplierFilter}

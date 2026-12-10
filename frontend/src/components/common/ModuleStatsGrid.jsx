@@ -95,7 +95,7 @@ export default function ModuleStatsGrid({ items = [] }) {
     if (!items || items.length === 0) return null
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
             {items.map((item) => {
                 const palette = TONE_MAP[item.tone] || TONE_MAP.teal
                 const interactive = typeof item.onClick === 'function'
@@ -106,7 +106,7 @@ export default function ModuleStatsGrid({ items = [] }) {
                         key={item.label}
                         type={interactive ? 'button' : undefined}
                         onClick={item.onClick}
-                        className={`relative overflow-hidden rounded-lg bg-white border border-slate-200 p-2 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${interactive
+                        className={`relative overflow-hidden rounded-lg bg-white border border-slate-200 p-2 sm:p-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${interactive
                             ? 'cursor-pointer hover:border-teal-300 hover:shadow-sm'
                             : ''
                             } ${item.active ? palette.active : ''}`}
@@ -117,27 +117,27 @@ export default function ModuleStatsGrid({ items = [] }) {
                             />
                         )}
 
-                        <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start justify-between gap-1.5 sm:gap-2.5">
                             <div className="min-w-0">
-                                <p className="field-label truncate">{item.label}</p>
-                                <p className={`font-mono tabular-nums text-lg sm:text-xl font-bold mt-1 truncate ${palette.value}`}>
+                                <p className="field-label text-[10px] sm:text-[11px] truncate">{item.label}</p>
+                                <p className={`font-mono tabular-nums text-[15px] sm:text-xl font-bold mt-0.5 sm:mt-1 truncate ${palette.value}`}>
                                     {item.value}
                                 </p>
                             </div>
                             {item.icon && (
                                 <span
-                                    className={`h-8 w-8 rounded-lg ring-1 flex items-center justify-center shrink-0 ${palette.iconBg}`}
+                                    className={`h-6 w-6 sm:h-8 sm:w-8 rounded-lg ring-1 flex items-center justify-center shrink-0 ${palette.iconBg}`}
                                 >
                                     {item.icon}
                                 </span>
                             )}
                         </div>
 
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <div className="mt-1 sm:mt-1.5 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-slate-500">
                             <span className="truncate">{item.sub}</span>
                             {interactive && (
                                 <span
-                                    className={`font-semibold shrink-0 ${item.active ? 'text-teal-700' : 'text-slate-400'
+                                    className={`font-semibold shrink-0 hidden sm:inline ${item.active ? 'text-teal-700' : 'text-slate-400'
                                         }`}
                                 >
                                     {item.actionLabel ?? (item.active ? 'Active' : 'Filter')}

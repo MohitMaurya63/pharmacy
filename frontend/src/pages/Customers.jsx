@@ -413,7 +413,7 @@ export default function Customers() {
                     </Modal>
 
                     <div className="surface-card p-2.5 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2">
                             <input
                                 type="text"
                                 placeholder="Search name, email, or phone..."
@@ -422,7 +422,7 @@ export default function Customers() {
                                     setSearchTerm(event.target.value)
                                     setPage(1)
                                 }}
-                                className="input-field flex-1 min-w-[200px] w-auto"
+                                className="input-field col-span-2 sm:flex-1 sm:min-w-[200px] sm:w-auto"
                             />
                             <select
                                 value={contactFilter}
@@ -430,7 +430,7 @@ export default function Customers() {
                                     setContactFilter(e.target.value)
                                     setPage(1)
                                 }}
-                                className="input-field w-40 shrink-0"
+                                className="input-field w-full sm:w-40 shrink-0"
                             >
                                 <option value="">All Contacts</option>
                                 <option value="phone">Has Phone</option>
@@ -443,7 +443,7 @@ export default function Customers() {
                                     setSortBy(e.target.value)
                                     setPage(1)
                                 }}
-                                className="input-field w-36 shrink-0"
+                                className="input-field w-full sm:w-36 shrink-0"
                             >
                                 <option value="newest">Newest First</option>
                                 <option value="oldest">Oldest First</option>

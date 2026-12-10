@@ -846,7 +846,7 @@ export default function Medicines() {
             </Modal>
 
             <div className="surface-card p-2.5 space-y-2">
-                <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+                <div className="grid grid-cols-2 lg:flex lg:items-center gap-2">
                     <input
                         type="text"
                         placeholder="Search by name, batch, category, or barcode..."
@@ -855,7 +855,7 @@ export default function Medicines() {
                             setSearchTerm(e.target.value)
                             setPage(1)
                         }}
-                        className="input-field flex-1"
+                        className="input-field col-span-2 lg:flex-1"
                     />
                     <select
                         value={categoryFilter}
@@ -863,7 +863,7 @@ export default function Medicines() {
                             setCategoryFilter(e.target.value)
                             setPage(1)
                         }}
-                        className="input-field lg:w-44"
+                        className="input-field w-full lg:w-44"
                     >
                         <option value="">All Categories</option>
                         {categories.map((cat) => (
@@ -878,7 +878,7 @@ export default function Medicines() {
                             setSupplierFilter(e.target.value)
                             setPage(1)
                         }}
-                        className="input-field lg:w-44"
+                        className="input-field w-full lg:w-44"
                     >
                         <option value="">All Suppliers</option>
                         {suppliers.map((sup) => (
@@ -890,7 +890,7 @@ export default function Medicines() {
                     <select
                         value={stockFilter}
                         onChange={(e) => handleFilterChange(e.target.value)}
-                        className="input-field lg:w-40"
+                        className="input-field col-span-2 sm:col-span-1 lg:w-40"
                     >
                         <option value="">All Inventory</option>
                         <option value="lowStock">Low Stock</option>

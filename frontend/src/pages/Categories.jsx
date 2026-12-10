@@ -499,7 +499,7 @@ export default function Categories() {
             >
                 <div className="space-y-1.5">
                     <div className="surface-card p-2.5 space-y-2">
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
                             <input
                                 type="text"
                                 placeholder="Search categories..."
@@ -508,7 +508,7 @@ export default function Categories() {
                                     setSearchTerm(event.target.value)
                                     setPage(1)
                                 }}
-                                className="input-field flex-1"
+                                className="input-field col-span-2 sm:flex-1"
                             />
                             <select
                                 value={stockStatus}
@@ -516,7 +516,7 @@ export default function Categories() {
                                     setStockStatus(event.target.value)
                                     setPage(1)
                                 }}
-                                className="input-field sm:w-40"
+                                className="input-field w-full sm:w-40"
                             >
                                 <option value="">All Health</option>
                                 <option value="low">Has Low Stock</option>
@@ -528,7 +528,7 @@ export default function Categories() {
                                     setSortBy(event.target.value)
                                     setPage(1)
                                 }}
-                                className="input-field sm:w-44"
+                                className="input-field w-full sm:w-44"
                             >
                                 <option value="alpha">Sort: A to Z</option>
                                 <option value="items">Sort: Most items</option>
@@ -552,7 +552,7 @@ export default function Categories() {
                             )}
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <div className="hidden lg:block overflow-x-auto">
                             <table className="w-full">
                                 <thead>
                                     <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
@@ -648,6 +648,74 @@ export default function Categories() {
                                     )}
                                 </tbody>
                             </table>
+                        </div>
+
+                        <div className="space-y-2.5 lg:hidden">
+                            {paginatedCategories.map((category) => (
+                                <div
+                                    key={category.name}
+                                    onClick={() => setActiveCategory(category.name)}
+                                    className={`border rounded-xl p-3 bg-white space-y-2 cursor-pointer ${
+                                        activeCategory === category.name ? 'border-teal-400 bg-teal-50/40' : 'border-slate-200'
+                                    }`}
+                                >
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <p className="font-semibold text-sm text-slate-900">{category.name}</p>
+                                            <p className="text-[11px] text-slate-500">
+                                                {category.count} items • {category.stock} units
+                                            </p>
+                                        </div>
+                                        <span className="font-mono font-bold text-sm text-teal-700">
+                                            {formatCurrency(category.value, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                                        <span className={`badge ${category.lowStock > 0 ? 'badge-warning' : 'badge-info'}`}>
+                                            Low Stock: {category.lowStock}
+                                        </span>
+                                        <div className="flex items-center gap-3">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation()
+                                                    handleViewCategory(category.name)
+                                                }}
+                                                className="text-slate-700 font-semibold"
+                                            >
+                                                View
+                                            </button>
+                                            {isAdmin && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation()
+                                                            handleEditCategory(category.name)
+                                                        }}
+                                                        className="text-teal-700 font-semibold"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation()
+                                                            handleArchiveCategory(category.name)
+                                                        }}
+                                                        className="text-rose-600 font-semibold"
+                                                    >
+                                                        Archive
+                                                    </button>
+                                                </>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredCategories.length === 0 && (
+                                <div className="py-6 text-center text-sm text-slate-500">No categories found.</div>
+                            )}
                         </div>
                         <Pagination
                             page={page}

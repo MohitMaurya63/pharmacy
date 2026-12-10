@@ -365,7 +365,7 @@ export default function Sales() {
             />
 
             <div className="surface-card p-2.5 space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
                     <input
                         type="text"
                         placeholder="Search bill #, customer..."
@@ -374,7 +374,7 @@ export default function Sales() {
                             setSearch(e.target.value)
                             setPage(1)
                         }}
-                        className="input-field"
+                        className="input-field col-span-2 lg:col-span-1"
                     />
                     <select
                         value={statusFilter}
@@ -445,8 +445,9 @@ export default function Sales() {
                 {loading ? (
                     <TableSkeleton rows={6} cols={6} />
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full">
+                    <>
+                        <div className="hidden lg:block overflow-x-auto">
+                            <table className="w-full">
                             <thead>
                                 <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                     <th className="text-left py-2.5 px-3">Bill No</th>
@@ -552,6 +553,81 @@ export default function Sales() {
                                 )}
                             </tbody>
                         </table>
+                        </div>
+
+                        <div className="space-y-2.5 lg:hidden">
+                            {sales.length === 0 ? (
+                                <div className="text-center py-8 text-sm text-slate-500">
+                                    No sales found matching filters.
+                                </div>
+                            ) : (
+                                sales.map((sale) => (
+                                    <div key={sale._id} className="border border-slate-200 rounded-xl p-3 bg-white space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className="font-mono font-bold text-sm text-slate-900">
+                                                        {sale.billNumber}
+                                                    </span>
+                                                    {sale.prescriptionImageUrl && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200/80 text-[10px] font-semibold">
+                                                            Rx Photo
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-xs text-slate-600 truncate mt-0.5">
+                                                    {sale.customerName || sale.customerId?.name || 'Walk-in Customer'}
+                                                </p>
+                                            </div>
+                                            <div className="text-right shrink-0">
+                                                <p className="font-mono font-bold text-sm text-teal-700">
+                                                    {formatCurrency(sale.totalAmount)}
+                                                </p>
+                                                <p className="text-[10px] uppercase text-slate-400">{sale.paymentMethod}</p>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                                            <span>{new Date(sale.createdAt).toLocaleString()}</span>
+                                            <div className="flex items-center gap-1">
+                                                <span
+                                                    className={`badge ${sale.status === 'completed'
+                                                        ? 'badge-success'
+                                                        : sale.status === 'cancelled'
+                                                            ? 'badge-danger'
+                                                            : 'badge-warning'
+                                                        }`}
+                                                >
+                                                    {sale.status}
+                                                </span>
+                                                {sale.status === 'completed' && Number(sale.refundedAmount || 0) > 0 && (
+                                                    <span className="badge badge-warning">Partial</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100 text-xs">
+                                            <button type="button" onClick={() => openDetails(sale)} className="text-slate-700 font-semibold">
+                                                View
+                                            </button>
+                                            <button type="button" onClick={() => printThermalReceipt(sale, settings)} className="text-slate-700 font-semibold">
+                                                Print
+                                            </button>
+                                            <button type="button" onClick={() => handleDownloadPDF(sale)} className="text-teal-700 font-semibold">
+                                                PDF
+                                            </button>
+                                            <button type="button" onClick={() => shareBillOnWhatsApp(sale, settings)} className="text-emerald-700 font-semibold">
+                                                WhatsApp
+                                            </button>
+                                            {isAdmin && sale.status === 'completed' && (
+                                                <button type="button" onClick={() => handleCancelSale(sale)} className="text-rose-600 font-semibold">
+                                                    Cancel
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
                         <Pagination
                             page={page}
                             totalPages={pagination.totalPages}
@@ -563,7 +639,7 @@ export default function Sales() {
                                 setPage(1)
                             }}
                         />
-                    </div>
+                    </>
                 )}
             </div>
 
