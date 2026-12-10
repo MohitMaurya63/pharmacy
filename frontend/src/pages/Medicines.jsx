@@ -557,7 +557,7 @@ export default function Medicines() {
             <Modal
                 open={showForm && isAdmin}
                 onClose={closeForm}
-                maxWidth="max-w-3xl"
+                maxWidth="max-w-5xl"
                 eyebrow="Inventory"
                 title={formData._id ? 'Edit Medicine' : 'Add Medicine'}
             >
@@ -566,7 +566,7 @@ export default function Medicines() {
                         {modalError}
                     </div>
                 )}
-                <form onSubmit={handleSubmit} className="space-y-3.5">
+                <form onSubmit={handleSubmit} className="space-y-2.5">
                     <datalist id="medicine-category-options">
                         {categories.map((cat) => (
                             <option key={cat} value={cat} />
@@ -574,21 +574,23 @@ export default function Medicines() {
                     </datalist>
 
                     {/* Section 1: Identity & Pack Photo */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-3 space-y-2.5">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-2.5 space-y-2">
                         <div className="flex items-center justify-between">
                             <p className="field-label text-teal-800">1. Product Identity &amp; Compliance</p>
                             <span className="text-[11px] text-slate-400">* Required fields</span>
                         </div>
-                        <ImageUploadField
-                            label="Medicine Pack Photo (Optional)"
-                            hint="Shown in Medicines list & POS cards (PNG, JPG, WEBP • max 3MB)"
-                            folder="medicines"
-                            compact
-                            value={formData.imageUrl}
-                            onChange={(url) => setFormData((prev) => ({ ...prev, imageUrl: url }))}
-                        />
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                            <div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+                            <div className="sm:col-span-2 lg:col-span-4">
+                                <ImageUploadField
+                                    label="Medicine Pack Photo (Optional)"
+                                    hint="PNG, JPG, WEBP • max 3MB"
+                                    folder="medicines"
+                                    compact
+                                    value={formData.imageUrl}
+                                    onChange={(url) => setFormData((prev) => ({ ...prev, imageUrl: url }))}
+                                />
+                            </div>
+                            <div className="lg:col-span-3">
                                 <label className="field-label mb-1">Medicine Name *</label>
                                 <input
                                     type="text"
@@ -600,7 +602,7 @@ export default function Medicines() {
                                     required
                                 />
                             </div>
-                            <div>
+                            <div className="lg:col-span-2">
                                 <label className="field-label mb-1">Category *</label>
                                 <input
                                     type="text"
@@ -613,7 +615,7 @@ export default function Medicines() {
                                     required
                                 />
                             </div>
-                            <div>
+                            <div className="lg:col-span-3">
                                 <label className="field-label mb-1">Supplier *</label>
                                 <select
                                     name="supplier"
@@ -630,7 +632,7 @@ export default function Medicines() {
                                     ))}
                                 </select>
                             </div>
-                            <div className="sm:col-span-2">
+                            <div className="sm:col-span-2 lg:col-span-6">
                                 <label className="field-label mb-1">Generic Salt / Composition</label>
                                 <input
                                     type="text"
@@ -641,7 +643,7 @@ export default function Medicines() {
                                     className="input-field"
                                 />
                             </div>
-                            <div>
+                            <div className="lg:col-span-3">
                                 <label className="field-label mb-1">Drug Schedule</label>
                                 <select
                                     name="scheduleType"
@@ -655,11 +657,22 @@ export default function Medicines() {
                                     <option value="X">Schedule X (Narcotic)</option>
                                 </select>
                             </div>
+                            <div className="lg:col-span-3">
+                                <label className="field-label mb-1">Manufacturer</label>
+                                <input
+                                    type="text"
+                                    name="manufacturer"
+                                    placeholder="e.g. Cipla"
+                                    value={formData.manufacturer}
+                                    onChange={handleChange}
+                                    className="input-field"
+                                />
+                            </div>
                         </div>
                     </div>
 
                     {/* Section 2: Pricing, Stock & Batch */}
-                    <div className="rounded-xl border border-slate-200 p-3 space-y-2.5">
+                    <div className="rounded-xl border border-slate-200 p-2.5 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="field-label text-teal-800">2. Pricing, Tax, Batch &amp; Stock</p>
                             {Number(formData.price || 0) > 0 && Number(formData.purchasePrice || 0) > 0 && (
@@ -675,7 +688,7 @@ export default function Medicines() {
                                 </span>
                             )}
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div>
                                 <label className="field-label mb-1">Batch Number *</label>
                                 <input
@@ -780,7 +793,7 @@ export default function Medicines() {
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5 border-t border-slate-100">
                             <div>
                                 <label className="field-label mb-1">Pack Type</label>
                                 <select
@@ -819,7 +832,7 @@ export default function Medicines() {
                             </div>
                             <div className="flex items-end">
                                 <label
-                                    className={`w-full flex items-center gap-2 border rounded-xl px-3 py-2 text-xs cursor-pointer transition ${
+                                    className={`w-full flex items-center gap-2 border rounded-xl px-2.5 py-1.5 text-xs cursor-pointer transition ${
                                         Number(formData.unitsPerPack || 1) > 1
                                             ? 'border-teal-200 bg-teal-50/40 hover:bg-teal-50'
                                             : 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
@@ -834,7 +847,7 @@ export default function Medicines() {
                                         className="accent-teal-600"
                                     />
                                     <span className="min-w-0">
-                                        <span className="font-semibold text-slate-800 block">Allow Loose Sale</span>
+                                        <span className="font-semibold text-slate-800 block leading-tight">Allow Loose Sale</span>
                                         <span className="text-[10px] text-slate-500 block truncate">
                                             {Number(formData.unitsPerPack || 1) > 1 && Number(formData.price || 0) > 0
                                                 ? `${formatCurrency(Number(formData.price) / Number(formData.unitsPerPack))} / unit`
@@ -843,33 +856,22 @@ export default function Medicines() {
                                     </span>
                                 </label>
                             </div>
+                            <div>
+                                <label className="field-label mb-1">Rack / Shelf</label>
+                                <input
+                                    type="text"
+                                    name="rackLocation"
+                                    placeholder="e.g. A-12"
+                                    value={formData.rackLocation}
+                                    onChange={handleChange}
+                                    className="input-field"
+                                />
+                            </div>
                         </div>
                     </div>
 
-                    {/* Section 3: Storage, Codes & Notes */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div>
-                            <label className="field-label mb-1">Rack / Shelf</label>
-                            <input
-                                type="text"
-                                name="rackLocation"
-                                placeholder="e.g. A-12"
-                                value={formData.rackLocation}
-                                onChange={handleChange}
-                                className="input-field"
-                            />
-                        </div>
-                        <div>
-                            <label className="field-label mb-1">Manufacturer</label>
-                            <input
-                                type="text"
-                                name="manufacturer"
-                                placeholder="e.g. Cipla"
-                                value={formData.manufacturer}
-                                onChange={handleChange}
-                                className="input-field"
-                            />
-                        </div>
+                    {/* Section 3: Codes & Notes */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div>
                             <label className="field-label mb-1">HSN Code</label>
                             <input
@@ -895,7 +897,7 @@ export default function Medicines() {
                                 className="input-field font-mono"
                             />
                         </div>
-                        <div className="col-span-2 sm:col-span-4">
+                        <div className="col-span-2">
                             <label className="field-label mb-1">Description / Notes</label>
                             <input
                                 type="text"
