@@ -377,7 +377,7 @@ export default function Purchases() {
                         setModalError('')
                         setShowForm(true)
                     }}
-                    className="btn-primary shrink-0"
+                    className="btn-primary shrink-0 self-start sm:self-auto"
                 >
                     + New Purchase Order
                 </button>
