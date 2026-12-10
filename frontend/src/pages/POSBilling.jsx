@@ -170,11 +170,54 @@ export default function POSBilling() {
         }
     }
 
-    const addToCart = (medicine) => {
+    const buildCartItem = (medicine, saleUnit = 'pack', qty = 1) => {
         const defaultGst = settings?.defaultGSTRate ?? 18
         const gstRate = medicine.gstRate !== undefined && medicine.gstRate !== null ? medicine.gstRate : defaultGst
         const unitsPerPack = Math.max(1, Number(medicine.unitsPerPack || 1))
         const allowLooseSale = Boolean(medicine.allowLooseSale) && unitsPerPack > 1
+        const isLoose = saleUnit === 'loose' && allowLooseSale
+        const packMax = Number(medicine.quantity || 0)
+        const maxQty = isLoose ? Math.floor(packMax * unitsPerPack) : packMax
+        const unitPrice = isLoose
+            ? Number((Number(medicine.price) / unitsPerPack).toFixed(2))
+            : Number(medicine.price)
+
+        return {
+            medicineId: medicine._id,
+            medicineName: medicine.name,
+            price: unitPrice,
+            packPrice: Number(medicine.price),
+            quantity: Math.min(Math.max(1, qty), Math.max(1, maxQty)),
+            gstRate,
+            maxQuantity: maxQty,
+            packMaxQuantity: packMax,
+            packType: medicine.packType || 'Strip',
+            unitsPerPack,
+            allowLooseSale,
+            saleUnit: isLoose ? 'loose' : 'pack',
+            category: medicine.category,
+            batchNumber: medicine.batchNumber || '',
+            imageUrl: medicine.imageUrl || '',
+        }
+    }
+
+    const getSiblingFefoBatches = (medicineName, excludeId) => {
+        const target = String(medicineName || '').trim().toLowerCase()
+        const todayStart = new Date()
+        todayStart.setHours(0, 0, 0, 0)
+        return medicines
+            .filter(
+                (m) =>
+                    m._id !== excludeId &&
+                    String(m.name || '').trim().toLowerCase() === target &&
+                    Number(m.quantity || 0) > 0 &&
+                    !m.isExpired &&
+                    new Date(m.expiryDate) >= todayStart
+            )
+            .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
+    }
+
+    const addToCart = (medicine) => {
         setCart((prev) => {
             const existingItem = prev.find((item) => item.medicineId === medicine._id)
             if (existingItem) {
@@ -186,29 +229,31 @@ export default function POSBilling() {
                             : item
                     )
                 }
+
+                // Multi-Batch Auto-Split: try next available FEFO batch of same medicine
+                const siblings = getSiblingFefoBatches(medicine.name, medicine._id)
+                for (const sib of siblings) {
+                    const sibInCart = prev.find((i) => i.medicineId === sib._id)
+                    const sibMax = sibInCart ? sibInCart.maxQuantity : Number(sib.quantity || 0)
+                    const sibQty = sibInCart ? sibInCart.quantity : 0
+                    if (sibQty < sibMax) {
+                        showMessage(
+                            'success',
+                            `Auto-switched to next FEFO batch (B:${sib.batchNumber || 'N/A'}) for ${medicine.name}`
+                        )
+                        if (sibInCart) {
+                            return prev.map((i) =>
+                                i.medicineId === sib._id ? { ...i, quantity: i.quantity + 1 } : i
+                            )
+                        }
+                        return [...prev, buildCartItem(sib, 'pack', 1)]
+                    }
+                }
+
                 showMessage('error', `Only ${limit} in stock for ${medicine.name}`)
                 return prev
             }
-            return [
-                ...prev,
-                {
-                    medicineId: medicine._id,
-                    medicineName: medicine.name,
-                    price: medicine.price,
-                    packPrice: Number(medicine.price),
-                    quantity: 1,
-                    gstRate,
-                    maxQuantity: medicine.quantity,
-                    packMaxQuantity: Number(medicine.quantity),
-                    packType: medicine.packType || 'Strip',
-                    unitsPerPack,
-                    allowLooseSale,
-                    saleUnit: 'pack',
-                    category: medicine.category,
-                    batchNumber: medicine.batchNumber || '',
-                    imageUrl: medicine.imageUrl || '',
-                },
-            ]
+            return [...prev, buildCartItem(medicine, 'pack', 1)]
         })
     }
 
@@ -243,17 +288,76 @@ export default function POSBilling() {
 
     const updateQuantity = (medicineId, newQuantity) => {
         const parsed = Number.isNaN(newQuantity) ? 1 : newQuantity
-        setCart((prev) =>
-            prev.map((item) => {
-                if (item.medicineId !== medicineId) return item
-                const maxQty = item.maxQuantity || 0
+        setCart((prev) => {
+            const targetItem = prev.find((i) => i.medicineId === medicineId)
+            if (!targetItem) return prev
+
+            const maxQty = targetItem.maxQuantity || 0
+            if (!maxQty || parsed <= maxQty) {
                 const safeQty = Math.min(Math.max(1, parsed), maxQty || 1)
-                if (maxQty && parsed > maxQty) {
-                    showMessage('error', `Only ${maxQty} in stock for ${item.medicineName}`)
+                return prev.map((item) =>
+                    item.medicineId === medicineId ? { ...item, quantity: safeQty } : item
+                )
+            }
+
+            // Multi-Batch Auto-Split across FEFO sibling batches
+            let remaining = parsed - maxQty
+            let nextCart = prev.map((item) =>
+                item.medicineId === medicineId ? { ...item, quantity: maxQty } : item
+            )
+
+            const siblings = getSiblingFefoBatches(targetItem.medicineName, medicineId)
+            const splitBatches = []
+
+            for (const sib of siblings) {
+                if (remaining <= 0) break
+                const wantLoose = targetItem.saleUnit === 'loose'
+                const sibUpp = Math.max(1, Number(sib.unitsPerPack || 1))
+                const sibAllowsLoose = Boolean(sib.allowLooseSale) && sibUpp > 1
+                if (wantLoose && !sibAllowsLoose) continue
+
+                const existingSib = nextCart.find((i) => i.medicineId === sib._id)
+                const sibUnit = existingSib ? existingSib.saleUnit : wantLoose ? 'loose' : 'pack'
+                if (wantLoose && sibUnit !== 'loose') continue
+
+                const sibMax = existingSib
+                    ? existingSib.maxQuantity
+                    : sibUnit === 'loose'
+                        ? Math.floor(Number(sib.quantity || 0) * sibUpp)
+                        : Number(sib.quantity || 0)
+                const sibCur = existingSib ? existingSib.quantity : 0
+                const room = Math.max(0, sibMax - sibCur)
+                if (room <= 0) continue
+
+                const take = Math.min(remaining, room)
+                remaining -= take
+                splitBatches.push(sib.batchNumber || 'Batch')
+
+                if (existingSib) {
+                    nextCart = nextCart.map((i) =>
+                        i.medicineId === sib._id ? { ...i, quantity: i.quantity + take } : i
+                    )
+                } else {
+                    nextCart = [...nextCart, buildCartItem(sib, sibUnit, take)]
                 }
-                return { ...item, quantity: safeQty }
-            })
-        )
+            }
+
+            if (splitBatches.length > 0 && remaining === 0) {
+                showMessage(
+                    'success',
+                    `Auto-split ${targetItem.medicineName} across FEFO batches (${[targetItem.batchNumber, ...splitBatches].filter(Boolean).join(' → ')})`
+                )
+            } else if (splitBatches.length > 0 && remaining > 0) {
+                showMessage(
+                    'error',
+                    `Auto-split across batches, max ${parsed - remaining} available for ${targetItem.medicineName}`
+                )
+            } else {
+                showMessage('error', `Only ${maxQty} in stock for ${targetItem.medicineName}`)
+            }
+
+            return nextCart
+        })
     }
 
     const gstMode = settings?.gstMode === 'inclusive' ? 'inclusive' : 'exclusive'

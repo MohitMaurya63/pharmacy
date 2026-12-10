@@ -20,13 +20,39 @@ const drawDivider = (doc, y, color = '#E2E8F0') => {
     doc.restore();
 };
 
-const drawUploadImage = (doc, url, x, y, fitW, fitH) => {
-    if (!url || !String(url).startsWith('/uploads/')) return false;
-    const relPath = String(url).replace(/^\/+/, '');
-    const absPath = path.join(__dirname, '..', relPath);
-    if (!fs.existsSync(absPath)) return false;
+const loadImageBuffer = async (url) => {
+    if (!url) return null;
+    const raw = String(url).trim();
+    if (raw.startsWith('/uploads/')) {
+        const relPath = raw.replace(/^\/+/, '');
+        const absPath = path.join(__dirname, '..', relPath);
+        if (!fs.existsSync(absPath)) return null;
+        try {
+            return fs.readFileSync(absPath);
+        } catch {
+            return null;
+        }
+    }
+    if (/^https?:\/\//i.test(raw)) {
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 4000);
+            const res = await fetch(raw, { signal: controller.signal });
+            clearTimeout(timer);
+            if (!res.ok) return null;
+            const arr = await res.arrayBuffer();
+            return Buffer.from(arr);
+        } catch {
+            return null;
+        }
+    }
+    return null;
+};
+
+const drawImageBuffer = (doc, buffer, x, y, fitW, fitH) => {
+    if (!buffer) return false;
     try {
-        doc.image(absPath, x, y, {
+        doc.image(buffer, x, y, {
             fit: [fitW, fitH],
             align: 'center',
             valign: 'center',
@@ -69,7 +95,13 @@ const drawBarcode = (doc, x, y, value, maxWidth = 130) => {
     doc.restore();
 };
 
-const generateInvoicePDF = (sale, pharmacy = {}) => {
+const generateInvoicePDF = async (sale, pharmacy = {}) => {
+    const [logoBuffer, signatureBuffer, stampBuffer] = await Promise.all([
+        loadImageBuffer(pharmacy.logoUrl),
+        pharmacy.autoPrintSignStamp ? loadImageBuffer(pharmacy.signatureUrl) : Promise.resolve(null),
+        pharmacy.autoPrintSignStamp ? loadImageBuffer(pharmacy.stampUrl) : Promise.resolve(null),
+    ]);
+
     return new Promise((resolve, reject) => {
         const doc = new PDFDocument({ margin: 36, size: 'A4' });
         const buffers = [];
@@ -103,10 +135,10 @@ const generateInvoicePDF = (sale, pharmacy = {}) => {
         doc.strokeColor('#CCFBF1').lineWidth(1).moveTo(0, 97).lineTo(doc.page.width, 97).stroke();
 
         let logoDrawn = false;
-        if (pharmacy.logoUrl && String(pharmacy.logoUrl).startsWith('/uploads/')) {
+        if (logoBuffer) {
             doc.roundedRect(left, 22, 34, 34, 7).fill('#FFFFFF');
             doc.roundedRect(left, 22, 34, 34, 7).stroke('#CCFBF1');
-            logoDrawn = drawUploadImage(doc, pharmacy.logoUrl, left + 2, 24, 30, 30);
+            logoDrawn = drawImageBuffer(doc, logoBuffer, left + 2, 24, 30, 30);
         }
         if (!logoDrawn) {
             drawFallbackLogo(doc, left, 22);
@@ -384,8 +416,8 @@ const generateInvoicePDF = (sale, pharmacy = {}) => {
         doc.roundedRect(left, sigTop, sigW, 48, 6).stroke('#E2E8F0');
         doc.roundedRect(stampLeft, sigTop, sigW, 48, 6).stroke('#E2E8F0');
         if (pharmacy.autoPrintSignStamp) {
-            drawUploadImage(doc, pharmacy.signatureUrl, left + 8, sigTop + 4, sigW - 16, 24);
-            drawUploadImage(doc, pharmacy.stampUrl, stampLeft + 8, sigTop + 4, sigW - 16, 24);
+            drawImageBuffer(doc, signatureBuffer, left + 8, sigTop + 4, sigW - 16, 24);
+            drawImageBuffer(doc, stampBuffer, stampLeft + 8, sigTop + 4, sigW - 16, 24);
         }
         doc.font('Helvetica').fontSize(7.5).fillColor('#64748B');
         doc.text('Authorized Signature', left, sigTop + 32, { width: sigW, align: 'center', lineBreak: false });
