@@ -13,6 +13,7 @@ const {
     adjustMedicineStock,
     getStockAdjustments,
     bulkImportMedicines,
+    getMedicineSubstitutes,
 } = require('../controllers/medicineController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -23,6 +24,7 @@ router.get('/expiry/alert', protect, getExpiringMedicines);
 router.get('/stock/low', protect, getLowStockMedicines);
 router.post('/:id/adjust-stock', protect, admin, adjustMedicineStock);
 router.get('/:id/adjustments', protect, getStockAdjustments);
+router.get('/:id/substitutes', protect, getMedicineSubstitutes);
 
 router.route('/').get(protect, getMedicines).post(protect, admin, createMedicine);
 router.route('/:id').get(protect, getMedicineById).put(protect, admin, updateMedicine).delete(protect, admin, deleteMedicine);

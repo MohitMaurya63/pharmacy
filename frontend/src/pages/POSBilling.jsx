@@ -27,6 +27,10 @@ export default function POSBilling() {
     const [notice, setNotice] = useState(null)
     const [paymentMethod, setPaymentMethod] = useState('cash')
     const [cashTendered, setCashTendered] = useState('')
+    const [splitPayments, setSplitPayments] = useState([
+        { method: 'cash', amount: '' },
+        { method: 'digital', amount: '' },
+    ])
     const [discount, setDiscount] = useState(0)
     const [discountType, setDiscountType] = useState('percent')
     const [lastSale, setLastSale] = useState(null)
@@ -50,6 +54,7 @@ export default function POSBilling() {
     const [todayStats, setTodayStats] = useState({ totalRevenue: 0, totalSales: 0 })
     const [fefoSort, setFefoSort] = useState(true)
     const [itemTypeFilter, setItemTypeFilter] = useState('')
+    const [substituteModal, setSubstituteModal] = useState(null)
     const labTestsEnabled = Boolean(settings?.labTestsEnabled)
     const [showHeldModal, setShowHeldModal] = useState(false)
     const [heldBills, setHeldBills] = useState(() => {
@@ -267,6 +272,21 @@ export default function POSBilling() {
         })
     }
 
+    const openSubstitutesModal = async (med) => {
+        setSubstituteModal({ source: med, substitutes: [], loading: true })
+        try {
+            const { data } = await medicineAPI.getSubstitutes(med._id)
+            setSubstituteModal({
+                source: data?.source || med,
+                substitutes: Array.isArray(data?.substitutes) ? data.substitutes : [],
+                loading: false,
+            })
+        } catch {
+            setSubstituteModal({ source: med, substitutes: [], loading: false })
+            showMessage('error', 'Failed to load same-salt substitutes')
+        }
+    }
+
     const toggleCartItemUnit = (medicineId, nextUnit) => {
         setCart((prev) =>
             prev.map((item) => {
@@ -422,6 +442,27 @@ export default function POSBilling() {
             return
         }
 
+        const payableTotal = calculateTotal()
+        let normalizedSplitPayload
+        if (paymentMethod === 'split') {
+            normalizedSplitPayload = splitPayments
+                .map((row) => ({
+                    method: row.method,
+                    amount: Number(Number(row.amount || 0).toFixed(2)),
+                }))
+                .filter((row) => row.amount > 0)
+
+            if (normalizedSplitPayload.length < 2) {
+                showMessage('error', 'Enter amounts for at least 2 payment methods in Split mode')
+                return
+            }
+            const splitSum = normalizedSplitPayload.reduce((acc, row) => acc + row.amount, 0)
+            if (splitSum < payableTotal - 0.05) {
+                showMessage('error', `Split total (${formatCurrency(splitSum)}) is short of ${formatCurrency(payableTotal)}`)
+                return
+            }
+        }
+
         try {
             setLoading(true)
             const saleData = {
@@ -431,8 +472,9 @@ export default function POSBilling() {
                     price: item.price,
                     saleUnit: item.saleUnit || 'pack',
                 })),
-                totalAmount: calculateTotal(),
+                totalAmount: payableTotal,
                 paymentMethod,
+                ...(normalizedSplitPayload ? { paymentBreakdown: normalizedSplitPayload } : {}),
                 discount: getDiscountAmount(calculateSubtotal()),
                 customerId: selectedCustomer?._id,
                 customerName,
@@ -457,6 +499,11 @@ export default function POSBilling() {
             setPrescriptionNumber('')
             setPrescriptionImageUrl('')
             setCashTendered('')
+            setPaymentMethod('cash')
+            setSplitPayments([
+                { method: 'cash', amount: '' },
+                { method: 'digital', amount: '' },
+            ])
             fetchMedicines()
             loadTodayStats()
         } catch (err) {
@@ -842,6 +889,16 @@ export default function POSBilling() {
                                                     )}
                                                     {med.rackLocation && (
                                                         <span className="pill text-[10px]">Rack {med.rackLocation}</span>
+                                                    )}
+                                                    {med.itemType !== 'service' && med.genericSalt && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openSubstitutesModal(med)}
+                                                            className="pill bg-sky-50 text-sky-700 hover:bg-sky-100 text-[10px] font-semibold cursor-pointer transition"
+                                                            title={`Find other brands with ${med.genericSalt}`}
+                                                        >
+                                                            Substitutes
+                                                        </button>
                                                     )}
                                                     {med.itemType !== 'service' && fefoSort && isNearExpiry(med.expiryDate) && (
                                                         <span className="pill bg-amber-50 text-amber-700 text-[10px]">
@@ -1293,9 +1350,132 @@ export default function POSBilling() {
                                         <option value="card">Card</option>
                                         <option value="digital">Digital</option>
                                         <option value="cheque">Cheque</option>
+                                        <option value="split">Split (Cash + UPI/Card)</option>
                                     </select>
                                 </div>
                             </div>
+                            {paymentMethod === 'split' && total > 0 && (
+                                <div className="rounded-lg border border-teal-200 bg-teal-50/40 p-2.5 space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-teal-800">
+                                            Split Payment Breakdown
+                                        </span>
+                                        {splitPayments.length < 4 && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setSplitPayments((prev) => [
+                                                        ...prev,
+                                                        { method: 'card', amount: '' },
+                                                    ])
+                                                }
+                                                className="text-[11px] font-semibold text-teal-700 hover:underline"
+                                            >
+                                                + Add Mode
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        {splitPayments.map((row, idx) => {
+                                            const otherSum = splitPayments.reduce(
+                                                (sum, r, i) => (i === idx ? sum : sum + Number(r.amount || 0)),
+                                                0
+                                            )
+                                            const remainingForRow = Math.max(0, Number((total - otherSum).toFixed(2)))
+                                            return (
+                                                <div key={idx} className="flex items-center gap-1.5">
+                                                    <select
+                                                        value={row.method}
+                                                        onChange={(e) =>
+                                                            setSplitPayments((prev) =>
+                                                                prev.map((r, i) =>
+                                                                    i === idx ? { ...r, method: e.target.value } : r
+                                                                )
+                                                            )
+                                                        }
+                                                        className="input-field py-1 text-xs w-28"
+                                                    >
+                                                        <option value="cash">Cash</option>
+                                                        <option value="digital">Digital / UPI</option>
+                                                        <option value="card">Card</option>
+                                                        <option value="cheque">Cheque</option>
+                                                    </select>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={row.amount}
+                                                        onChange={(e) =>
+                                                            setSplitPayments((prev) =>
+                                                                prev.map((r, i) =>
+                                                                    i === idx ? { ...r, amount: e.target.value } : r
+                                                                )
+                                                            )
+                                                        }
+                                                        className="input-field py-1 text-xs font-mono flex-1"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setSplitPayments((prev) =>
+                                                                prev.map((r, i) =>
+                                                                    i === idx
+                                                                        ? { ...r, amount: remainingForRow.toFixed(2) }
+                                                                        : r
+                                                                )
+                                                            )
+                                                        }
+                                                        className="px-2 py-1 rounded border border-teal-200 bg-white text-[10px] font-semibold text-teal-700 hover:bg-teal-50"
+                                                        title="Fill remaining balance"
+                                                    >
+                                                        Bal
+                                                    </button>
+                                                    {splitPayments.length > 2 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setSplitPayments((prev) =>
+                                                                    prev.filter((_, i) => i !== idx)
+                                                                )
+                                                            }
+                                                            className="text-rose-500 text-xs font-bold px-1 hover:text-rose-700"
+                                                            title="Remove"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+                                    {(() => {
+                                        const splitSum = splitPayments.reduce(
+                                            (sum, r) => sum + Number(r.amount || 0),
+                                            0
+                                        )
+                                        const diff = Number((splitSum - total).toFixed(2))
+                                        return (
+                                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-teal-200/70">
+                                                <span className="text-slate-600">
+                                                    Split Total: <strong className="font-mono">{formatCurrency(splitSum)}</strong>
+                                                </span>
+                                                <span
+                                                    className={`font-semibold font-mono ${
+                                                        diff >= -0.05 ? 'text-emerald-700' : 'text-rose-600'
+                                                    }`}
+                                                >
+                                                    {diff >= -0.05
+                                                        ? diff > 0.05
+                                                            ? `Change: ${formatCurrency(diff)}`
+                                                            : 'Matched ✓'
+                                                        : `Short: ${formatCurrency(Math.abs(diff))}`}
+                                                </span>
+                                            </div>
+                                        )
+                                    })()}
+                                </div>
+                            )}
                             {paymentMethod === 'cash' && total > 0 && (
                                 <div className="grid grid-cols-2 gap-2 items-end pt-0.5">
                                     <div>
@@ -1485,6 +1665,101 @@ export default function POSBilling() {
                                 </div>
                             </div>
                         ))}
+                    </div>
+                )}
+            </Modal>
+
+            <Modal
+                open={Boolean(substituteModal)}
+                onClose={() => setSubstituteModal(null)}
+                maxWidth="max-w-2xl"
+                eyebrow="Generic Salt Match"
+                title={`Same-Salt Substitutes — ${substituteModal?.source?.name || ''}`}
+            >
+                {substituteModal && (
+                    <div className="space-y-3">
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                                Salt / Composition:{' '}
+                                <strong className="text-sky-900">
+                                    {substituteModal.source?.genericSalt || 'Not specified'}
+                                </strong>
+                            </span>
+                            <span className="font-mono font-semibold text-slate-800">
+                                Original: {formatCurrency(substituteModal.source?.price || 0)}
+                            </span>
+                        </div>
+
+                        {substituteModal.loading ? (
+                            <p className="text-xs text-slate-500 py-6 text-center">Searching in-stock alternatives...</p>
+                        ) : substituteModal.substitutes.length === 0 ? (
+                            <div className="text-center py-6 space-y-1">
+                                <p className="text-sm font-semibold text-slate-700">No in-stock substitutes found</p>
+                                <p className="text-xs text-slate-400">
+                                    No other active, non-expired brands with matching generic salt are currently in stock.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-1">
+                                {substituteModal.substitutes.map((sub) => {
+                                    const diff = Number(sub.price || 0) - Number(substituteModal.source?.price || 0)
+                                    const inCartQty = cart.find((c) => c.medicineId === sub._id)?.quantity || 0
+                                    return (
+                                        <div
+                                            key={sub._id}
+                                            className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 rounded-xl p-2.5 bg-white hover:border-teal-300 transition"
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                {sub.imageUrl && (
+                                                    <img
+                                                        src={resolveMediaUrl(sub.imageUrl)}
+                                                        alt={sub.name}
+                                                        className="h-9 w-9 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                                                    />
+                                                )}
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-semibold text-slate-900 truncate">{sub.name}</p>
+                                                    <p className="text-[11px] text-slate-500">
+                                                        Stock: <strong className="text-slate-700">{sub.quantity}</strong> •{' '}
+                                                        {sub.rackLocation ? `Rack ${sub.rackLocation} • ` : ''}
+                                                        B:{sub.batchNumber} • Exp:{' '}
+                                                        {new Date(sub.expiryDate).toLocaleDateString()}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center gap-2.5 shrink-0">
+                                                <div className="text-right">
+                                                    <p className="font-mono font-bold text-sm text-teal-700">
+                                                        {formatCurrency(sub.price)}
+                                                    </p>
+                                                    {diff < -0.01 ? (
+                                                        <span className="text-[10px] font-semibold text-emerald-700">
+                                                            Save {formatCurrency(Math.abs(diff))}
+                                                        </span>
+                                                    ) : diff > 0.01 ? (
+                                                        <span className="text-[10px] text-slate-400">
+                                                            +{formatCurrency(diff)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[10px] text-slate-400">Same price</span>
+                                                    )}
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        addToCart(sub)
+                                                        setSubstituteModal(null)
+                                                    }}
+                                                    className="btn-primary py-1.5 px-3 text-xs"
+                                                >
+                                                    {inCartQty > 0 ? `+ Add (${inCartQty})` : '+ Add to Cart'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        )}
                     </div>
                 )}
             </Modal>

@@ -133,6 +133,7 @@ export const printThermalReceipt = (sale, settings = {}) => {
   <div class="divider"></div>
 
   <div class="meta-row"><span>Bill: <span class="bold">${escapeHtml(sale.billNumber)}</span></span><span>${escapeHtml((sale.paymentMethod || '').toUpperCase())}</span></div>
+  ${sale.paymentMethod === 'split' && Array.isArray(sale.paymentBreakdown) && sale.paymentBreakdown.length ? `<div class="meta-row"><span>Split: ${escapeHtml(sale.paymentBreakdown.map((p) => `${String(p.method).toUpperCase()} ${Number(p.amount).toFixed(2)}`).join(' + '))}</span></div>` : ''}
   <div class="meta-row"><span>Date: ${escapeHtml(billDate)}</span></div>
   <div class="meta-row"><span>Customer: ${customerName}</span></div>
   ${doctorName ? `<div class="meta-row"><span>Doctor: ${doctorName}</span>${rxNumber ? `<span>Rx: ${rxNumber}</span>` : ''}</div>` : ''}

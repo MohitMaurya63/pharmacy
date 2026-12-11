@@ -487,6 +487,7 @@ export default function Sales() {
                         <option value="card">Card</option>
                         <option value="digital">Digital</option>
                         <option value="cheque">Cheque</option>
+                        <option value="split">Split</option>
                     </select>
                     <input
                         type="date"
@@ -780,6 +781,17 @@ export default function Sales() {
                                 <p className="font-semibold text-slate-800 capitalize mt-1">
                                     {selectedSale.paymentMethod}
                                 </p>
+                                {selectedSale.paymentMethod === 'split' &&
+                                    Array.isArray(selectedSale.paymentBreakdown) &&
+                                    selectedSale.paymentBreakdown.length > 0 && (
+                                        <div className="mt-1 space-y-0.5 text-[11px] text-slate-500 font-mono">
+                                            {selectedSale.paymentBreakdown.map((p, i) => (
+                                                <div key={i} className="capitalize">
+                                                    {p.method}: {formatCurrency(p.amount)}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                             </div>
                             <div className="border border-slate-200 rounded-xl p-3">
                                 <p className="text-xs text-slate-400">

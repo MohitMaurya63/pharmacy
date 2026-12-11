@@ -56,6 +56,7 @@ export const medicineAPI = {
     delete: (id) => apiClient.delete(`/medicines/${id}`),
     adjustStock: (id, data) => apiClient.post(`/medicines/${id}/adjust-stock`, data),
     getAdjustments: (id) => apiClient.get(`/medicines/${id}/adjustments`),
+    getSubstitutes: (id) => apiClient.get(`/medicines/${id}/substitutes`),
     getExpiring: (params) => apiClient.get('/medicines/expiry/alert', { params }),
     getLowStock: () => apiClient.get('/medicines/stock/low'),
     getCategories: () => apiClient.get('/medicines/categories/all'),

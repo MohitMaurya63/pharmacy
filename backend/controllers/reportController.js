@@ -12,6 +12,24 @@ const calcGrowthPct = (current, previous) => {
   return Number((((current - previous) / previous) * 100).toFixed(1));
 };
 
+const getSalePaymentSplits = (sale) => {
+  if (sale.paymentMethod === 'split' && Array.isArray(sale.paymentBreakdown) && sale.paymentBreakdown.length) {
+    return sale.paymentBreakdown.map((p) => ({
+      method: ['cash', 'card', 'digital', 'cheque'].includes(String(p.method || '').toLowerCase())
+        ? String(p.method).toLowerCase()
+        : 'cash',
+      amount: Number(p.amount || 0),
+    }));
+  }
+  const m = String(sale.paymentMethod || 'cash').toLowerCase();
+  return [
+    {
+      method: ['cash', 'card', 'digital', 'cheque'].includes(m) ? m : 'cash',
+      amount: Number(sale.totalAmount || 0),
+    },
+  ];
+};
+
 // @desc    Get dashboard metrics
 // @route   GET /api/reports/dashboard
 // @access  Private
@@ -111,12 +129,13 @@ const getDashboardMetrics = async (req, res) => {
     // Payment method breakdown (this month)
     const paymentStats = {};
     monthlySales.forEach((sale) => {
-      const method = sale.paymentMethod || 'cash';
-      if (!paymentStats[method]) {
-        paymentStats[method] = { method, amount: 0, count: 0 };
-      }
-      paymentStats[method].amount += sale.totalAmount || 0;
-      paymentStats[method].count += 1;
+      getSalePaymentSplits(sale).forEach(({ method, amount }) => {
+        if (!paymentStats[method]) {
+          paymentStats[method] = { method, amount: 0, count: 0 };
+        }
+        paymentStats[method].amount += amount;
+        paymentStats[method].count += 1;
+      });
     });
     const paymentBreakdown = Object.values(paymentStats)
       .map((entry) => ({
@@ -300,8 +319,9 @@ const getDailyRevenue = async (req, res) => {
     const paymentMethods = {};
 
     sales.forEach((sale) => {
-      const method = sale.paymentMethod;
-      paymentMethods[method] = (paymentMethods[method] || 0) + sale.totalAmount;
+      getSalePaymentSplits(sale).forEach(({ method, amount }) => {
+        paymentMethods[method] = (paymentMethods[method] || 0) + amount;
+      });
     });
 
     res.json({
@@ -353,12 +373,13 @@ const getMonthlyRevenue = async (req, res) => {
       dailyMap[date].discount += sale.discount || 0;
       dailyMap[date].tax += sale.gstAmount || sale.tax || 0;
 
-      const method = (sale.paymentMethod || 'cash').toLowerCase();
-      if (!paymentMap[method]) {
-        paymentMap[method] = { method, count: 0, amount: 0 };
-      }
-      paymentMap[method].count += 1;
-      paymentMap[method].amount += sale.totalAmount || 0;
+      getSalePaymentSplits(sale).forEach(({ method, amount }) => {
+        if (!paymentMap[method]) {
+          paymentMap[method] = { method, count: 0, amount: 0 };
+        }
+        paymentMap[method].count += 1;
+        paymentMap[method].amount += amount;
+      });
     });
 
     const paymentBreakdown = Object.values(paymentMap).sort((a, b) => b.amount - a.amount);
@@ -983,13 +1004,13 @@ const getStaffPerformance = async (req, res) => {
     sales.forEach((sale) => {
       const amt = Number(sale.totalAmount || 0);
       const disc = Number(sale.discount || 0);
-      const method = ['cash', 'card', 'digital', 'cheque'].includes(sale.paymentMethod)
-        ? sale.paymentMethod
-        : 'cash';
+      const splits = getSalePaymentSplits(sale);
 
       totalRevenue += amt;
       totalDiscount += disc;
-      paymentTotals[method] += amt;
+      splits.forEach(({ method, amount }) => {
+        paymentTotals[method] = (paymentTotals[method] || 0) + amount;
+      });
 
       const sId = sale.staffId?._id ? String(sale.staffId._id) : 'counter';
       if (!staffMap[sId]) {
@@ -1009,7 +1030,9 @@ const getStaffPerformance = async (req, res) => {
       staffMap[sId].billsCount += 1;
       staffMap[sId].totalRevenue += amt;
       staffMap[sId].totalDiscount += disc;
-      staffMap[sId][method] += amt;
+      splits.forEach(({ method, amount }) => {
+        staffMap[sId][method] = (staffMap[sId][method] || 0) + amount;
+      });
     });
 
     const staff = Object.values(staffMap)

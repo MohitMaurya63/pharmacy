@@ -835,6 +835,77 @@ const bulkImportMedicines = async (req, res) => {
   }
 };
 
+// @desc    Find in-stock, non-expired same-salt substitutes for a medicine
+// @route   GET /api/medicines/:id/substitutes
+// @access  Private
+const getMedicineSubstitutes = async (req, res) => {
+  try {
+    const medicine = await Medicine.findById(req.params.id).lean();
+    if (!medicine) {
+      return res.status(404).json({ message: 'Medicine not found' });
+    }
+
+    const salt = String(medicine.genericSalt || '').trim();
+    if (!salt) {
+      return res.json({
+        source: {
+          _id: medicine._id,
+          name: medicine.name,
+          genericSalt: '',
+          price: medicine.price,
+        },
+        substitutes: [],
+      });
+    }
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const baseFilter = {
+      _id: { $ne: medicine._id },
+      itemType: { $ne: 'service' },
+      quantity: { $gt: 0 },
+      isExpired: { $ne: true },
+      expiryDate: { $gte: startOfToday },
+    };
+
+    // Exact case-insensitive salt match first
+    let substitutes = await Medicine.find({
+      ...baseFilter,
+      genericSalt: new RegExp(`^${escapeRegex(salt)}$`, 'i'),
+    })
+      .sort({ price: 1, expiryDate: 1 })
+      .limit(20)
+      .lean();
+
+    // Fallback: match primary salt token if exact match returned none
+    if (substitutes.length === 0) {
+      const primaryToken = salt.split(/[+,/(]/)[0].trim();
+      if (primaryToken.length >= 4) {
+        substitutes = await Medicine.find({
+          ...baseFilter,
+          genericSalt: new RegExp(escapeRegex(primaryToken), 'i'),
+        })
+          .sort({ price: 1, expiryDate: 1 })
+          .limit(20)
+          .lean();
+      }
+    }
+
+    res.json({
+      source: {
+        _id: medicine._id,
+        name: medicine.name,
+        genericSalt: salt,
+        price: medicine.price,
+      },
+      substitutes,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getMedicines,
   getMedicineById,
@@ -848,4 +919,5 @@ module.exports = {
   adjustMedicineStock,
   getStockAdjustments,
   bulkImportMedicines,
+  getMedicineSubstitutes,
 };

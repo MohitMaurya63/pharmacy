@@ -102,9 +102,23 @@ const saleSchema = new mongoose.Schema(
     },
     paymentMethod: {
       type: String,
-      enum: ['cash', 'card', 'cheque', 'digital'],
+      enum: ['cash', 'card', 'cheque', 'digital', 'split'],
       required: true,
     },
+    paymentBreakdown: [
+      {
+        method: {
+          type: String,
+          enum: ['cash', 'card', 'cheque', 'digital'],
+          required: true,
+        },
+        amount: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
+      },
+    ],
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Customer',

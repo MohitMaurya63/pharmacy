@@ -267,8 +267,12 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
                 lineBreak: false,
             });
         }
+        const paymentSummaryText =
+            sale.paymentMethod === 'split' && Array.isArray(sale.paymentBreakdown) && sale.paymentBreakdown.length
+                ? `SPLIT (${sale.paymentBreakdown.map((p) => `${String(p.method).toUpperCase()}: ${Number(p.amount).toFixed(2)}`).join(' + ')})`
+                : String(sale.paymentMethod || 'cash').toUpperCase();
         doc.text(
-            `Mode: ${String(sale.paymentMethod || 'cash').toUpperCase()}`,
+            `Mode: ${sale.paymentMethod === 'split' ? 'SPLIT' : String(sale.paymentMethod || 'cash').toUpperCase()}`,
             rightCardX + 12,
             infoTop + 52,
             { width: infoWidth - 135, lineBreak: false }
@@ -409,15 +413,12 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
         doc.save();
         doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0F172A').text('Payment & Terms', left, bottomBlockTop);
         doc.font('Helvetica').fontSize(8).fillColor('#475569');
-        doc.text(
-            `Paid via ${String(sale.paymentMethod || 'cash').toUpperCase()} • ${
-                isInclusive ? 'Prices are MRP Inclusive of GST' : 'GST charged extra per slab'
-            }`,
-            left,
-            bottomBlockTop + 13,
-            { width: leftNoteWidth }
-        );
-        doc.fillColor('#64748B').text(`Note: ${invoiceNote}`, left, bottomBlockTop + 28, {
+        const paidLineText = `Paid via ${paymentSummaryText} • ${
+            isInclusive ? 'Prices are MRP Inclusive of GST' : 'GST charged extra per slab'
+        }`;
+        const paidLineHeight = doc.heightOfString(paidLineText, { width: leftNoteWidth });
+        doc.text(paidLineText, left, bottomBlockTop + 13, { width: leftNoteWidth });
+        doc.fillColor('#64748B').text(`Note: ${invoiceNote}`, left, bottomBlockTop + 17 + paidLineHeight, {
             width: leftNoteWidth,
         });
 

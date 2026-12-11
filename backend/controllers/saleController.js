@@ -201,6 +201,7 @@ const createSale = async (req, res) => {
     const {
       items,
       paymentMethod,
+      paymentBreakdown,
       discount = 0,
       customerEmail,
       customerPhone,
@@ -316,6 +317,52 @@ const createSale = async (req, res) => {
         ? Math.max(0, grossSubtotal - discountAmount)
         : Math.max(0, grossSubtotal - discountAmount + totalGST);
 
+    const ALLOWED_SPLIT_METHODS = new Set(['cash', 'card', 'cheque', 'digital']);
+    let normalizedBreakdown = [];
+    if (paymentMethod === 'split') {
+      const rawList = Array.isArray(paymentBreakdown) ? paymentBreakdown : [];
+      normalizedBreakdown = rawList
+        .map((entry) => ({
+          method: String(entry?.method || '').toLowerCase(),
+          amount: Number(Number(entry?.amount || 0).toFixed(2)),
+        }))
+        .filter((entry) => ALLOWED_SPLIT_METHODS.has(entry.method) && entry.amount > 0);
+
+      if (normalizedBreakdown.length < 2) {
+        return res.status(400).json({
+          message: 'Split payment requires at least 2 payment methods with amounts greater than 0',
+        });
+      }
+      const splitTotal = normalizedBreakdown.reduce((sum, entry) => sum + entry.amount, 0);
+      if (splitTotal < totalAmount - 0.05) {
+        return res.status(400).json({
+          message: `Split payment total (${splitTotal.toFixed(2)}) is less than payable amount (${totalAmount.toFixed(2)})`,
+        });
+      }
+      // Adjust excess cash tendered (change returned) so paymentBreakdown equals net totalAmount
+      const excess = Number((splitTotal - totalAmount).toFixed(2));
+      if (excess > 0.01) {
+        const cashEntry = normalizedBreakdown.find((entry) => entry.method === 'cash');
+        if (!cashEntry || cashEntry.amount < excess - 0.01) {
+          return res.status(400).json({
+            message: `Non-cash split total cannot exceed payable amount (${totalAmount.toFixed(2)})`,
+          });
+        }
+        cashEntry.amount = Math.max(0, Number((cashEntry.amount - excess).toFixed(2)));
+        normalizedBreakdown = normalizedBreakdown.filter((entry) => entry.amount > 0);
+      }
+    } else {
+      if (!ALLOWED_SPLIT_METHODS.has(String(paymentMethod || '').toLowerCase())) {
+        return res.status(400).json({ message: 'Invalid payment method' });
+      }
+      normalizedBreakdown = [
+        {
+          method: String(paymentMethod).toLowerCase(),
+          amount: Number(totalAmount.toFixed(2)),
+        },
+      ];
+    }
+
     // Phase 2: Deduct stock
     const processedItems = [];
     for (const entry of validatedEntries) {
@@ -358,6 +405,7 @@ const createSale = async (req, res) => {
         items: processedItems,
         totalAmount,
         paymentMethod,
+        paymentBreakdown: normalizedBreakdown,
         discount: discountAmount,
         tax: totalGST,
         gstAmount: totalGST,
