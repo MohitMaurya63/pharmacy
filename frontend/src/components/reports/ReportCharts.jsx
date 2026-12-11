@@ -200,7 +200,13 @@ export function InteractiveAreaChart({
                                 <text
                                     x={pt.x}
                                     y={H - 5}
-                                    textAnchor="middle"
+                                    textAnchor={
+                                        points.length > 1 && idx === 0
+                                            ? 'start'
+                                            : points.length > 1 && idx === points.length - 1
+                                                ? 'end'
+                                                : 'middle'
+                                    }
                                     className="fill-slate-400 text-[9.5px] font-mono"
                                 >
                                     {pt.shortLabel || pt.label}

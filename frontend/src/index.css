@@ -42,12 +42,13 @@ body {
         border-radius: 8px;
         border: 1px solid #e2e8f0;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-        transition: border-color 150ms ease, box-shadow 150ms ease;
+        transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 180ms ease;
     }
 
     .stat-card:hover {
+        transform: translateY(-1px);
         border-color: rgba(13, 148, 136, 0.4);
-        box-shadow: 0 2px 8px rgba(13, 148, 136, 0.08);
+        box-shadow: 0 4px 12px rgba(13, 148, 136, 0.09);
     }
 
     .section-title {
@@ -57,7 +58,7 @@ body {
     }
 
     .btn {
-        @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed;
+        @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
     }
 
     .btn-primary {
@@ -217,4 +218,93 @@ body {
     transform-origin: bottom;
     transform-box: fill-box;
     animation: barGrowY 550ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pageEnter {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes modalBackdropIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes modalPanelIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes cardStaggerIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes listItemIn {
+    from {
+        opacity: 0;
+        transform: translateX(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+.animate-page-enter {
+    animation: pageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-modal-backdrop {
+    animation: modalBackdropIn 180ms ease-out both;
+}
+
+.animate-modal-panel {
+    animation: modalPanelIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-card-enter {
+    animation: cardStaggerIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-list-item {
+    animation: listItemIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-page-enter,
+    .animate-modal-backdrop,
+    .animate-modal-panel,
+    .animate-card-enter,
+    .animate-list-item,
+    .animate-report-enter,
+    .animate-chart-line,
+    .animate-chart-area,
+    .animate-bar-x,
+    .animate-bar-y {
+        animation: none !important;
+        transition: none !important;
+    }
 }

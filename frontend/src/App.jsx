@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { SettingsProvider } from './context/SettingsContext'
 import { UIProvider } from './context/UIContext'
@@ -44,6 +44,7 @@ function ProtectedRoute({ children }) {
 }
 
 function Layout({ children }) {
+    const location = useLocation()
     const [sidebarOpen, setSidebarOpen] = useState(false)
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
@@ -61,7 +62,9 @@ function Layout({ children }) {
                     className={`flex-1 min-w-0 flex flex-col min-h-[calc(100vh-3rem)] transition-all duration-200 ${sidebarCollapsed ? 'lg:pl-16' : 'lg:pl-52'
                         }`}
                 >
-                    <div className="flex-1 min-w-0">{children}</div>
+                    <div key={location.pathname} className="flex-1 min-w-0 animate-page-enter">
+                        {children}
+                    </div>
                 </main>
             </div>
         </div>

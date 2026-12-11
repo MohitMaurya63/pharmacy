@@ -1890,32 +1890,34 @@ export default function Reports() {
 
                 return (
                     <div key="tab-profit" className="animate-report-enter space-y-2">
-                        {/* Row 0: Executive Dark P&L Command Header */}
-                        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900 to-teal-950 text-white p-3.5 border border-slate-800/80 shadow-sm">
-                            <div className="pointer-events-none absolute -top-12 -right-10 h-40 w-40 rounded-full bg-teal-500/15 blur-3xl" />
+                        {/* Row 0: Executive P&L Command Header */}
+                        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-white via-teal-50/45 to-emerald-50/60 text-slate-900 p-3.5 border border-teal-200/80 shadow-sm">
+                            <div className="pointer-events-none absolute -top-12 -right-10 h-40 w-40 rounded-full bg-teal-400/15 blur-3xl" />
                             <div className="pointer-events-none absolute -bottom-12 left-1/3 h-32 w-32 rounded-full bg-emerald-400/10 blur-3xl" />
 
                             <div className="relative flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-teal-200">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-teal-700">
+                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                                         Admin P&amp;L Intelligence • {periodLabel}
                                     </span>
-                                    <h2 className="text-base sm:text-lg font-bold text-white mt-1.5">
+                                    <h2 className="text-base sm:text-lg font-bold text-slate-900 mt-1.5">
                                         Profit &amp; Margin Analytics
                                     </h2>
-                                    <p className="text-[11px] text-slate-300 mt-0.5">
+                                    <p className="text-[11px] text-slate-600 mt-0.5">
                                         Item Margin:{' '}
-                                        <strong className="font-mono text-emerald-300">{itemMargin}%</strong>
+                                        <strong className="font-mono text-emerald-700">{itemMargin}%</strong>
                                         {' • '}
-                                        <strong className="font-mono text-white">{costTrackedUnits}</strong> cost-tracked units
+                                        <strong className="font-mono text-slate-900">{costTrackedUnits}</strong> cost-tracked units
                                         {' • '}Gross Profit:{' '}
-                                        <strong className="font-mono text-teal-200">{formatCurrency(grossProfit)}</strong>
+                                        <strong className={`font-mono ${grossProfit >= 0 ? 'text-teal-700' : 'text-rose-600'}`}>
+                                            {formatCurrency(grossProfit)}
+                                        </strong>
                                     </p>
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                    <div className="bg-white/95 rounded-lg p-0.5 shadow-sm">
+                                    <div className="bg-white rounded-lg p-0.5 border border-slate-200/80 shadow-sm">
                                         <DatePresetBar
                                             startDate={startDate}
                                             endDate={endDate}
@@ -1929,14 +1931,14 @@ export default function Reports() {
                                         type="date"
                                         value={startDate}
                                         onChange={(e) => setStartDate(e.target.value)}
-                                        className="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white focus:outline-none [color-scheme:dark]"
+                                        className="input-field py-1 text-xs w-auto"
                                     />
                                     <span className="text-slate-400 text-xs font-semibold">to</span>
                                     <input
                                         type="date"
                                         value={endDate}
                                         onChange={(e) => setEndDate(e.target.value)}
-                                        className="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white focus:outline-none [color-scheme:dark]"
+                                        className="input-field py-1 text-xs w-auto"
                                     />
                                     <button
                                         type="button"
@@ -1968,7 +1970,7 @@ export default function Reports() {
                                                 ],
                                             })
                                         }
-                                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white transition"
+                                        className="btn-secondary"
                                     >
                                         Print / PDF
                                     </button>
@@ -1992,7 +1994,7 @@ export default function Reports() {
                                                 ]
                                             )
                                         }
-                                        className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-teal-400 to-emerald-400 hover:from-teal-300 hover:to-emerald-300 text-slate-950 shadow-sm transition"
+                                        className="btn-primary"
                                     >
                                         Export CSV
                                     </button>

@@ -1169,7 +1169,7 @@ export default function POSBilling() {
                                 </div>
                             ) : (
                                 cart.map((item) => (
-                                    <div key={item.medicineId} className="border border-slate-200 rounded-lg p-2 bg-slate-50/50">
+                                    <div key={item.medicineId} className="border border-slate-200 rounded-lg p-2 bg-slate-50/50 animate-list-item transition-colors hover:border-teal-200">
                                         <div className="flex justify-between items-start gap-2">
                                             <div className="flex items-center gap-2 min-w-0">
                                                 {item.imageUrl && (

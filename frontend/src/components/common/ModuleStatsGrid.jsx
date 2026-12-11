@@ -96,7 +96,7 @@ export default function ModuleStatsGrid({ items = [] }) {
 
     return (
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
-            {items.map((item) => {
+            {items.map((item, idx) => {
                 const palette = TONE_MAP[item.tone] || TONE_MAP.teal
                 const interactive = typeof item.onClick === 'function'
                 const Tag = interactive ? 'button' : 'div'
@@ -106,9 +106,10 @@ export default function ModuleStatsGrid({ items = [] }) {
                         key={item.label}
                         type={interactive ? 'button' : undefined}
                         onClick={item.onClick}
-                        className={`relative overflow-hidden rounded-lg bg-white border border-slate-200 p-2 sm:p-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${interactive
-                            ? 'cursor-pointer hover:border-teal-300 hover:shadow-sm'
-                            : ''
+                        style={{ animationDelay: `${Math.min(idx, 5) * 45}ms` }}
+                        className={`relative overflow-hidden rounded-lg bg-white border border-slate-200 p-2 sm:p-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 animate-card-enter ${interactive
+                            ? 'cursor-pointer hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md'
+                            : 'hover:-translate-y-0.5 hover:shadow-sm'
                             } ${item.active ? palette.active : ''}`}
                     >
                         {!item.active && (

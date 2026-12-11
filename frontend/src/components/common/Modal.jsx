@@ -23,11 +23,11 @@ export default function Modal({
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-modal-backdrop"
             onClick={onClose}
         >
             <div
-                className={`surface-card ${maxWidth} w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto custom-scrollbar`}
+                className={`surface-card ${maxWidth} w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto custom-scrollbar animate-modal-panel`}
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
