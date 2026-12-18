@@ -9,6 +9,7 @@ import { ReportKpiCard } from '../components/reports/ReportCharts'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import ImageUploadField from '../components/common/ImageUploadField'
+import ActionIcons from '../components/common/ActionIcons'
 import { TableSkeleton } from '../components/common/Skeleton'
 
 export default function Users() {
@@ -775,7 +776,7 @@ export default function Users() {
                         <>
                             <div className="overflow-x-auto">
                                 <table className="w-full">
-                                    <thead>
+                                    <thead className="table-head-sticky">
                                         <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                             <th className="text-left py-2.5 px-3">Name</th>
                                             <th className="text-left py-2.5 px-3">Email</th>
@@ -841,33 +842,39 @@ export default function Users() {
                                                     </td>
                                                     <td className="py-2.5 px-3 text-center whitespace-nowrap">
                                                         {u._id !== user?._id ? (
-                                                            <div className="inline-flex items-center gap-3">
+                                                            <div className="inline-flex items-center gap-1.5">
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => openEditModal(u)}
-                                                                    className="text-xs font-semibold text-slate-700 hover:text-teal-700"
+                                                                    title="Edit User"
+                                                                    aria-label="Edit User"
+                                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                                 >
-                                                                    Edit
+                                                                    {ActionIcons.edit}
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleToggleActive(u)}
-                                                                    className={`text-xs font-semibold ${
+                                                                    title={u.isActive ? 'Deactivate User' : 'Activate User'}
+                                                                    aria-label={u.isActive ? 'Deactivate User' : 'Activate User'}
+                                                                    className={`inline-flex items-center justify-center p-1.5 rounded-md border ${
                                                                         u.isActive
-                                                                            ? 'text-rose-600 hover:text-rose-800'
-                                                                            : 'text-teal-700 hover:text-teal-900'
+                                                                            ? 'border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100'
+                                                                            : 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100'
                                                                     }`}
                                                                 >
-                                                                    {u.isActive ? 'Deactivate' : 'Activate'}
+                                                                    {u.isActive ? ActionIcons.cancel : ActionIcons.check}
                                                                 </button>
                                                             </div>
                                                         ) : (
                                                             <button
                                                                 type="button"
                                                                 onClick={openProfileView}
-                                                                className="text-xs font-semibold text-teal-700 hover:text-teal-900"
+                                                                title="Edit My Profile"
+                                                                aria-label="Edit My Profile"
+                                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                             >
-                                                                Edit Profile
+                                                                {ActionIcons.edit}
                                                             </button>
                                                         )}
                                                     </td>

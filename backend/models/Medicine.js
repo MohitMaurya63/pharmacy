@@ -45,9 +45,10 @@ const medicineSchema = new mongoose.Schema(
     batchNumber: {
       type: String,
       required: function () {
-        return this.itemType !== 'service';
+        return this.itemType !== 'service' && Number(this.quantity || 0) > 0;
       },
       default: '',
+      trim: true,
     },
     price: {
       type: Number,
@@ -65,7 +66,7 @@ const medicineSchema = new mongoose.Schema(
     expiryDate: {
       type: Date,
       required: function () {
-        return this.itemType !== 'service';
+        return this.itemType !== 'service' && Number(this.quantity || 0) > 0;
       },
     },
     supplier: {
@@ -103,6 +104,11 @@ const medicineSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    wholesalePrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     mrp: {
       type: Number,
       default: 0,
@@ -128,6 +134,20 @@ const medicineSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    compositions: [
+      {
+        saltName: {
+          type: String,
+          required: true,
+          trim: true,
+        },
+        strength: {
+          type: String,
+          default: '',
+          trim: true,
+        },
+      },
+    ],
     scheduleType: {
       type: String,
       enum: ['OTC', 'H', 'H1', 'X'],
@@ -158,7 +178,7 @@ const medicineSchema = new mongoose.Schema(
 
 medicineSchema.index(
   { batchNumber: 1, supplier: 1 },
-  { unique: true, partialFilterExpression: { itemType: 'medicine' } }
+  { unique: true, partialFilterExpression: { itemType: 'medicine', batchNumber: { $gt: '' } } }
 );
 medicineSchema.index({ itemType: 1 });
 medicineSchema.index({ expiryDate: 1 });

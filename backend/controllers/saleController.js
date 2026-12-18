@@ -1,11 +1,13 @@
 const Sale = require('../models/Sale');
 const Medicine = require('../models/Medicine');
+const Customer = require('../models/Customer');
 const Settings = require('../models/Settings');
 const Counter = require('../models/Counter');
 const { generateInvoicePDF } = require('../utils/pdfGenerator');
 const { sendInvoiceEmail } = require('../utils/emailService');
 const { sendSaleSMS } = require('../utils/smsService');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination');
+const { deductStockFromBatches, restoreStockToBatches } = require('../utils/batchInventory');
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -70,8 +72,11 @@ const generateBillNumber = async () => {
 // @access  Private
 const getSales = async (req, res) => {
   try {
-    const { startDate, endDate, paymentMethod, status, search, customerId } = req.query;
+    const { startDate, endDate, paymentMethod, status, search, customerId, channel } = req.query;
     const filter = {};
+
+    if (channel === 'online') filter.saleChannel = 'online';
+    else if (channel === 'pos') filter.saleChannel = { $ne: 'online' };
 
     if (startDate || endDate) {
       filter.createdAt = {};
@@ -95,6 +100,7 @@ const getSales = async (req, res) => {
       const regex = new RegExp(escapeRegex(search.trim()), 'i');
       filter.$or = [
         { billNumber: regex },
+        { onlineOrderNumber: regex },
         { customerName: regex },
         { customerPhone: regex },
         { customerEmail: regex },
@@ -202,6 +208,10 @@ const createSale = async (req, res) => {
       items,
       paymentMethod,
       paymentBreakdown,
+      amountPaid,
+      saleMode,
+      customerGstin,
+      customerDlNumber,
       discount = 0,
       customerEmail,
       customerPhone,
@@ -258,7 +268,15 @@ const createSale = async (req, res) => {
         });
       }
 
-      const packQtyRequired = isService ? 0 : isLoose ? Number((qty / unitsPerPack).toFixed(4)) : qty;
+      const freeQty = !isService && !Number.isNaN(Number(item.freeQuantity))
+        ? Math.max(0, Number(item.freeQuantity || 0))
+        : 0;
+      const totalStockUnits = qty + freeQty;
+      const packQtyRequired = isService
+        ? 0
+        : isLoose
+          ? Number((totalStockUnits / unitsPerPack).toFixed(4))
+          : totalStockUnits;
       if (!isService && Number(medicine.quantity) + 1e-6 < packQtyRequired) {
         const availLoose = Math.floor(Number(medicine.quantity || 0) * unitsPerPack);
         return res.status(400).json({
@@ -268,9 +286,14 @@ const createSale = async (req, res) => {
         });
       }
 
+      const basePackPrice =
+        saleMode === 'wholesale' && Boolean(settings.wholesaleEnabled) && Number(medicine.wholesalePrice || 0) > 0
+          ? Number(medicine.wholesalePrice)
+          : Number(medicine.price);
+
       const unitPrice = isLoose
-        ? Number((Number(medicine.price) / unitsPerPack).toFixed(2))
-        : Number(medicine.price);
+        ? Number((basePackPrice / unitsPerPack).toFixed(2))
+        : basePackPrice;
       const itemSubtotal = Number((unitPrice * qty).toFixed(2));
       const gstRate =
         medicine.gstRate !== undefined && medicine.gstRate !== null
@@ -285,6 +308,7 @@ const createSale = async (req, res) => {
         medicine,
         isService,
         qty,
+        freeQty,
         saleUnit: isLoose ? 'loose' : 'pack',
         packType: isService ? 'Test' : medicine.packType || 'Strip',
         unitsPerPack,
@@ -317,9 +341,47 @@ const createSale = async (req, res) => {
         ? Math.max(0, grossSubtotal - discountAmount)
         : Math.max(0, grossSubtotal - discountAmount + totalGST);
 
+    const resolvedSaleMode =
+      saleMode === 'wholesale' && Boolean(settings.wholesaleEnabled) ? 'wholesale' : 'retail';
+
+    let linkedCustomer = null;
+    if (customerId) {
+      linkedCustomer = await Customer.findById(customerId);
+    }
+
     const ALLOWED_SPLIT_METHODS = new Set(['cash', 'card', 'cheque', 'digital']);
     let normalizedBreakdown = [];
-    if (paymentMethod === 'split') {
+    let resolvedAmountPaid = Number(totalAmount.toFixed(2));
+    let resolvedDueAmount = 0;
+    let resolvedPaymentStatus = 'paid';
+
+    if (paymentMethod === 'credit') {
+      if (!settings.creditKhataEnabled) {
+        return res.status(400).json({ message: 'Credit / Udhaar billing is currently disabled in Settings' });
+      }
+      if (!linkedCustomer) {
+        return res.status(400).json({ message: 'Please select a registered customer/party for Credit (Udhaar) billing' });
+      }
+      const requestedPaid = Number(Number(amountPaid || 0).toFixed(2));
+      if (Number.isNaN(requestedPaid) || requestedPaid < 0 || requestedPaid > totalAmount + 0.01) {
+        return res.status(400).json({ message: 'Invalid advance/paid amount for credit sale' });
+      }
+      resolvedAmountPaid = Math.min(Number(totalAmount.toFixed(2)), requestedPaid);
+      resolvedDueAmount = Math.max(0, Number((totalAmount - resolvedAmountPaid).toFixed(2)));
+      resolvedPaymentStatus = resolvedDueAmount <= 0.01 ? 'paid' : resolvedAmountPaid > 0 ? 'partial' : 'unpaid';
+
+      if (
+        Number(linkedCustomer.creditLimit || 0) > 0 &&
+        Number(linkedCustomer.creditBalance || 0) + resolvedDueAmount > Number(linkedCustomer.creditLimit) + 0.05
+      ) {
+        return res.status(400).json({
+          message: `Credit limit (${Number(linkedCustomer.creditLimit).toFixed(2)}) exceeded for ${linkedCustomer.name}`,
+        });
+      }
+      if (resolvedAmountPaid > 0) {
+        normalizedBreakdown = [{ method: 'cash', amount: resolvedAmountPaid }];
+      }
+    } else if (paymentMethod === 'split') {
       const rawList = Array.isArray(paymentBreakdown) ? paymentBreakdown : [];
       normalizedBreakdown = rawList
         .map((entry) => ({
@@ -363,21 +425,32 @@ const createSale = async (req, res) => {
       ];
     }
 
-    // Phase 2: Deduct stock
+    // Phase 2: Generate billNumber & deduct stock (FIFO / LIFO / FEFO multi-batch auto-split)
+    const billNumber = await generateBillNumber();
+    const inventoryMethod = settings?.inventoryMethod || 'FEFO';
     const processedItems = [];
     for (const entry of validatedEntries) {
+      let batchNumberUsed = entry.medicine.batchNumber || '';
       if (!entry.isService) {
-        entry.medicine.quantity = Math.max(
-          0,
-          Number((Number(entry.medicine.quantity || 0) - entry.packQtyRequired).toFixed(4))
-        );
-        await entry.medicine.save();
+        const breakdown = await deductStockFromBatches({
+          medicine: entry.medicine,
+          packQtyRequired: entry.packQtyRequired,
+          method: inventoryMethod,
+          referenceType: 'Sale',
+          referenceNumber: billNumber,
+          performedBy: req.user?._id,
+        });
+        if (breakdown.length > 0) {
+          batchNumberUsed = breakdown.map((b) => b.batchNumber).join(', ');
+        }
       }
 
       processedItems.push({
         medicineId: entry.medicine._id,
         medicineName: entry.medicine.name,
+        batchNumber: batchNumberUsed,
         quantity: entry.qty,
+        freeQuantity: entry.freeQty || 0,
         price: entry.unitPrice,
         subtotal: entry.itemSubtotal,
         gstRate: entry.gstRate,
@@ -397,15 +470,27 @@ const createSale = async (req, res) => {
 
     // Phase 3: Create Sale with unique bill number
     let createdSale;
-    let billNumber;
+    let activeBillNumber = billNumber;
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      billNumber = await generateBillNumber();
+      if (attempt > 0) activeBillNumber = await generateBillNumber();
       const sale = new Sale({
-        billNumber,
+        billNumber: activeBillNumber,
         items: processedItems,
         totalAmount,
         paymentMethod,
         paymentBreakdown: normalizedBreakdown,
+        paymentStatus: resolvedPaymentStatus,
+        amountPaid: resolvedAmountPaid,
+        dueAmount: resolvedDueAmount,
+        saleMode: resolvedSaleMode,
+        customerGstin:
+          String(customerGstin || linkedCustomer?.gstin || '')
+            .trim()
+            .toUpperCase(),
+        customerDlNumber:
+          String(customerDlNumber || linkedCustomer?.drugLicenseNumber || '')
+            .trim()
+            .toUpperCase(),
         discount: discountAmount,
         tax: totalGST,
         gstAmount: totalGST,
@@ -435,6 +520,28 @@ const createSale = async (req, res) => {
     if (!createdSale) {
       return res.status(500).json({ message: 'Failed to generate unique bill number' });
     }
+
+    // Update customer Udhaar / Khata if credit due > 0
+    if (linkedCustomer && resolvedDueAmount > 0) {
+      linkedCustomer.creditBalance = Number(
+        (Number(linkedCustomer.creditBalance || 0) + resolvedDueAmount).toFixed(2)
+      );
+      linkedCustomer.khataEntries.push({
+        type: 'debit',
+        amount: resolvedDueAmount,
+        method: 'credit',
+        billNumber: createdSale.billNumber,
+        saleId: createdSale._id,
+        note:
+          resolvedAmountPaid > 0
+            ? `Partial credit bill (Paid ${resolvedAmountPaid.toFixed(2)}, Due ${resolvedDueAmount.toFixed(2)})`
+            : `Credit bill ${createdSale.billNumber}`,
+        recordedBy: req.user._id,
+        recordedAt: new Date(),
+      });
+      await linkedCustomer.save();
+    }
+
     await createdSale.populate('staffId', 'name email');
     await createdSale.populate('items.medicineId');
 
@@ -520,7 +627,10 @@ const cancelSale = async (req, res) => {
     // Restore remaining (non-returned) inventory for stocked medicines
     for (const item of sale.items) {
       if (item.itemType === 'service') continue;
-      const remainingQty = Math.max(0, Number(item.quantity || 0) - Number(item.returnedQuantity || 0));
+      const remainingQty = Math.max(
+        0,
+        Number(item.quantity || 0) + Number(item.freeQuantity || 0) - Number(item.returnedQuantity || 0)
+      );
       if (remainingQty <= 0) continue;
       const upp = Math.max(1, Number(item.unitsPerPack || 1));
       const restorePacks =
@@ -529,9 +639,38 @@ const cancelSale = async (req, res) => {
           : remainingQty;
       const medicine = await Medicine.findById(item.medicineId);
       if (medicine && medicine.itemType !== 'service') {
-        medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
-        await medicine.save();
+        await restoreStockToBatches({
+          medicine,
+          packQtyToRestore: restorePacks,
+          batchNumber: String(item.batchNumber || '').split(',')[0].trim(),
+          movementType: 'CANCEL_RESTORE',
+          referenceType: 'Sale',
+          referenceNumber: sale.billNumber,
+          performedBy: req.user?._id,
+        });
       }
+    }
+
+    // Reverse unpaid Udhaar if credit sale is cancelled
+    if (sale.customerId && Number(sale.dueAmount || 0) > 0) {
+      const cust = await Customer.findById(sale.customerId);
+      if (cust) {
+        const reverseAmt = Number(sale.dueAmount || 0);
+        cust.creditBalance = Math.max(0, Number((Number(cust.creditBalance || 0) - reverseAmt).toFixed(2)));
+        cust.khataEntries.push({
+          type: 'credit',
+          amount: reverseAmt,
+          method: 'credit',
+          billNumber: sale.billNumber,
+          saleId: sale._id,
+          note: `Reversed on cancelled bill ${sale.billNumber}`,
+          recordedBy: req.user._id,
+          recordedAt: new Date(),
+        });
+        await cust.save();
+      }
+      sale.dueAmount = 0;
+      sale.paymentStatus = 'paid';
     }
 
     sale.status = 'cancelled';
@@ -625,8 +764,15 @@ const returnSaleItems = async (req, res) => {
             : entry.qty;
         const medicine = await Medicine.findById(entry.saleItem.medicineId);
         if (medicine && medicine.itemType !== 'service') {
-          medicine.quantity = Number((Number(medicine.quantity || 0) + restorePacks).toFixed(4));
-          await medicine.save();
+          await restoreStockToBatches({
+            medicine,
+            packQtyToRestore: restorePacks,
+            batchNumber: String(entry.saleItem.batchNumber || '').split(',')[0].trim(),
+            movementType: 'RETURN_IN',
+            referenceType: 'Sale',
+            referenceNumber: sale.billNumber,
+            performedBy: req.user?._id,
+          });
         }
       }
       entry.saleItem.returnedQuantity = Number(entry.saleItem.returnedQuantity || 0) + entry.qty;
@@ -664,6 +810,33 @@ const returnSaleItems = async (req, res) => {
     const allReturned = sale.items.every(
       (it) => Number(it.returnedQuantity || 0) >= Number(it.quantity || 0)
     );
+    if (sale.customerId && Number(sale.dueAmount || 0) > 0 && totalRefund > 0) {
+      const cust = await Customer.findById(sale.customerId);
+      const reverseAmt = allReturned
+        ? Number(sale.dueAmount || 0)
+        : Math.min(Number(sale.dueAmount || 0), Number(totalRefund.toFixed(2)));
+      if (cust && reverseAmt > 0) {
+        cust.creditBalance = Math.max(0, Number((Number(cust.creditBalance || 0) - reverseAmt).toFixed(2)));
+        cust.khataEntries.push({
+          type: 'credit',
+          amount: reverseAmt,
+          method: 'credit',
+          billNumber: sale.billNumber,
+          saleId: sale._id,
+          note: allReturned
+            ? `Reversed on full return of bill ${sale.billNumber}`
+            : `Reduced on partial return (${creditNoteNumber}) of bill ${sale.billNumber}`,
+          recordedBy: req.user._id,
+          recordedAt: new Date(),
+        });
+        await cust.save();
+      }
+      sale.dueAmount = Math.max(0, Number((Number(sale.dueAmount || 0) - reverseAmt).toFixed(2)));
+      if (sale.dueAmount <= 0.01) {
+        sale.dueAmount = 0;
+        sale.paymentStatus = 'paid';
+      }
+    }
     if (allReturned) {
       sale.status = 'cancelled';
     }

@@ -11,6 +11,7 @@ import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import { TableSkeleton } from '../components/common/Skeleton'
 
 const formatDoctorName = (raw) => {
@@ -39,6 +40,7 @@ export default function Sales() {
     const [search, setSearch] = useState(urlSearch)
     const [statusFilter, setStatusFilter] = useState('')
     const [paymentFilter, setPaymentFilter] = useState('')
+    const [channelFilter, setChannelFilter] = useState('')
     const todayParam = searchParams.get('today') === 'true'
     const todayStr = new Date().toISOString().split('T')[0]
     const [startDate, setStartDate] = useState(todayParam ? todayStr : '')
@@ -146,7 +148,7 @@ export default function Sales() {
             fetchSales()
         }, 250)
         return () => clearTimeout(timer)
-    }, [search, statusFilter, paymentFilter, startDate, endDate, page, limit])
+    }, [search, statusFilter, paymentFilter, channelFilter, startDate, endDate, page, limit])
 
     const fetchSales = async () => {
         try {
@@ -155,6 +157,7 @@ export default function Sales() {
             if (search.trim()) params.search = search.trim()
             if (statusFilter) params.status = statusFilter
             if (paymentFilter) params.paymentMethod = paymentFilter
+            if (channelFilter) params.channel = channelFilter
             if (startDate) params.startDate = startDate
             if (endDate) params.endDate = endDate
 
@@ -323,6 +326,7 @@ export default function Sales() {
             if (search.trim()) params.search = search.trim()
             if (statusFilter) params.status = statusFilter
             if (paymentFilter) params.paymentMethod = paymentFilter
+            if (channelFilter) params.channel = channelFilter
             if (startDate) params.startDate = startDate
             if (endDate) params.endDate = endDate
 
@@ -375,9 +379,10 @@ export default function Sales() {
                     <button
                         type="button"
                         onClick={handleExportSales}
-                        className="btn-secondary text-xs"
+                        className="btn-secondary text-xs inline-flex items-center gap-1.5"
                     >
-                        Export CSV
+                        {ActionIcons.download}
+                        <span>Export CSV</span>
                     </button>
                 </div>
             </div>
@@ -463,6 +468,18 @@ export default function Sales() {
                         className="input-field col-span-2 lg:col-span-1"
                     />
                     <select
+                        value={channelFilter}
+                        onChange={(e) => {
+                            setChannelFilter(e.target.value)
+                            setPage(1)
+                        }}
+                        className="input-field"
+                    >
+                        <option value="">All Channels</option>
+                        <option value="pos">POS</option>
+                        <option value="online">Online</option>
+                    </select>
+                    <select
                         value={statusFilter}
                         onChange={(e) => {
                             setStatusFilter(e.target.value)
@@ -488,6 +505,7 @@ export default function Sales() {
                         <option value="digital">Digital</option>
                         <option value="cheque">Cheque</option>
                         <option value="split">Split</option>
+                        {settings?.creditKhataEnabled && <option value="credit">Credit / Udhaar</option>}
                     </select>
                     <input
                         type="date"
@@ -510,7 +528,7 @@ export default function Sales() {
                         title="To Date"
                     />
                 </div>
-                {(search || statusFilter || paymentFilter || startDate || endDate) && (
+                {(search || statusFilter || paymentFilter || channelFilter || startDate || endDate) && (
                     <div className="flex justify-end">
                         <button
                             type="button"
@@ -518,6 +536,7 @@ export default function Sales() {
                                 setSearch('')
                                 setStatusFilter('')
                                 setPaymentFilter('')
+                                setChannelFilter('')
                                 setStartDate('')
                                 setEndDate('')
                                 setPage(1)
@@ -533,9 +552,9 @@ export default function Sales() {
                     <TableSkeleton rows={6} cols={6} />
                 ) : (
                     <>
-                        <div className="hidden lg:block overflow-x-auto">
+                        <div className="hidden lg:block overflow-x-auto max-h-[68vh]">
                             <table className="w-full">
-                            <thead>
+                            <thead className="table-head-sticky">
                                 <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                     <th className="text-left py-2.5 px-3">Bill No</th>
                                     <th className="text-left py-2.5 px-3">Customer</th>
@@ -558,6 +577,15 @@ export default function Sales() {
                                         <tr key={sale._id} className="table-row border-b border-slate-100 last:border-b-0">
                                             <td className="py-2.5 px-3 font-mono font-semibold text-sm text-slate-800 whitespace-nowrap">
                                                 <span>{sale.billNumber}</span>
+                                                {sale.saleChannel === 'online' || sale.onlineOrderNumber ? (
+                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-sans text-[10px] font-semibold">
+                                                        Online{sale.onlineOrderNumber ? ` • ${sale.onlineOrderNumber}` : ''}
+                                                    </span>
+                                                ) : (
+                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-sans text-[10px] font-semibold">
+                                                        POS
+                                                    </span>
+                                                )}
                                                 {sale.prescriptionImageUrl && (
                                                     <span className="ml-1.5 px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200/80 font-sans text-[10px] font-semibold">
                                                         Rx Photo
@@ -599,52 +627,59 @@ export default function Sales() {
                                                 </div>
                                             </td>
                                             <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                                <div className="inline-flex items-center gap-3">
+                                                <div className="inline-flex items-center gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => openDetails(sale)}
-                                                        className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                        title="View Bill Details"
+                                                        aria-label="View Bill Details"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                     >
-                                                        View
+                                                        {ActionIcons.eye}
                                                     </button>
                                                     {hasServiceItems(sale) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => openTestResultsModal(sale)}
-                                                            className="text-sky-700 hover:text-sky-900 text-xs font-semibold"
+                                                            title="Lab Test Readings"
+                                                            aria-label="Lab Test Readings"
+                                                            className="inline-flex items-center justify-center p-1.5 rounded-md border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"
                                                         >
-                                                            Readings
+                                                            {ActionIcons.readings}
                                                         </button>
                                                     )}
                                                     <button
                                                         type="button"
                                                         onClick={() => printThermalReceipt(sale, settings)}
-                                                        className="text-slate-700 hover:text-slate-900 text-xs font-semibold"
+                                                        title="Print Thermal Receipt"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                     >
-                                                        Print
+                                                        {ActionIcons.print}
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDownloadPDF(sale)}
-                                                        className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                        title="Download PDF Invoice"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/60 text-teal-700 hover:bg-teal-100"
                                                     >
-                                                        PDF
+                                                        {ActionIcons.pdf}
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => shareBillOnWhatsApp(sale, settings)}
-                                                        className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold"
                                                         title="Share bill on WhatsApp"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-emerald-200 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-100"
                                                     >
-                                                        WhatsApp
+                                                        {ActionIcons.whatsapp}
                                                     </button>
                                                     {canCancelSale(sale) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleCancelSale(sale)}
-                                                            className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                            title="Cancel Bill"
+                                                            className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/60 text-rose-600 hover:bg-rose-100"
                                                         >
-                                                            Cancel
+                                                            {ActionIcons.cancel}
                                                         </button>
                                                     )}
                                                 </div>
@@ -670,6 +705,15 @@ export default function Sales() {
                                                     <span className="font-mono font-bold text-sm text-slate-900">
                                                         {sale.billNumber}
                                                     </span>
+                                                    {sale.saleChannel === 'online' || sale.onlineOrderNumber ? (
+                                                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                                                            Online{sale.onlineOrderNumber ? ` • ${sale.onlineOrderNumber}` : ''}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold">
+                                                            POS
+                                                        </span>
+                                                    )}
                                                     {sale.prescriptionImageUrl && (
                                                         <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200/80 text-[10px] font-semibold">
                                                             Rx Photo
@@ -705,22 +749,22 @@ export default function Sales() {
                                                 )}
                                             </div>
                                         </div>
-                                        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100 text-xs">
-                                            <button type="button" onClick={() => openDetails(sale)} className="text-slate-700 font-semibold">
-                                                View
+                                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 text-xs">
+                                            <button type="button" onClick={() => openDetails(sale)} title="View Bill" className="p-1.5 rounded border border-slate-200 text-slate-700">
+                                                {ActionIcons.eye}
                                             </button>
-                                            <button type="button" onClick={() => printThermalReceipt(sale, settings)} className="text-slate-700 font-semibold">
-                                                Print
+                                            <button type="button" onClick={() => printThermalReceipt(sale, settings)} title="Print" className="p-1.5 rounded border border-slate-200 text-slate-700">
+                                                {ActionIcons.print}
                                             </button>
-                                            <button type="button" onClick={() => handleDownloadPDF(sale)} className="text-teal-700 font-semibold">
-                                                PDF
+                                            <button type="button" onClick={() => handleDownloadPDF(sale)} title="PDF" className="p-1.5 rounded border border-teal-200 text-teal-700">
+                                                {ActionIcons.pdf}
                                             </button>
-                                            <button type="button" onClick={() => shareBillOnWhatsApp(sale, settings)} className="text-emerald-700 font-semibold">
-                                                WhatsApp
+                                            <button type="button" onClick={() => shareBillOnWhatsApp(sale, settings)} title="WhatsApp" className="p-1.5 rounded border border-emerald-200 text-emerald-700">
+                                                {ActionIcons.whatsapp}
                                             </button>
                                             {isAdmin && sale.status === 'completed' && (
-                                                <button type="button" onClick={() => handleCancelSale(sale)} className="text-rose-600 font-semibold">
-                                                    Cancel
+                                                <button type="button" onClick={() => handleCancelSale(sale)} title="Cancel" className="p-1.5 rounded border border-rose-200 text-rose-600">
+                                                    {ActionIcons.cancel}
                                                 </button>
                                             )}
                                         </div>
@@ -750,8 +794,17 @@ export default function Sales() {
                         <div className="flex items-start justify-between gap-4">
                             <div>
                                 <p className="field-label">Invoice Details</p>
-                                <h3 className="section-title font-mono text-xl text-slate-900 mt-1">
-                                    {selectedSale.billNumber}
+                                <h3 className="section-title font-mono text-xl text-slate-900 mt-1 flex items-center gap-2 flex-wrap">
+                                    <span>{selectedSale.billNumber}</span>
+                                    {selectedSale.saleChannel === 'online' || selectedSale.onlineOrderNumber ? (
+                                        <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-sans text-xs font-semibold">
+                                            Online{selectedSale.onlineOrderNumber ? ` • ${selectedSale.onlineOrderNumber}` : ''}
+                                        </span>
+                                    ) : (
+                                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-sans text-xs font-semibold">
+                                            POS
+                                        </span>
+                                    )}
                                 </h3>
                                 <p className="text-xs text-slate-500 mt-0.5">
                                     {new Date(selectedSale.createdAt).toLocaleString()} • Staff:{' '}
@@ -775,12 +828,33 @@ export default function Sales() {
                                 <p className="font-semibold text-slate-800 mt-1 truncate">
                                     {selectedSale.customerName || selectedSale.customerId?.name || 'Walk-in'}
                                 </p>
+                                {(selectedSale.customerGstin || selectedSale.customerDlNumber) && (
+                                    <p className="text-[11px] font-mono text-teal-700 mt-0.5">
+                                        {[
+                                            selectedSale.customerGstin ? `GSTIN: ${selectedSale.customerGstin}` : null,
+                                            selectedSale.customerDlNumber ? `DL: ${selectedSale.customerDlNumber}` : null,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' • ')}
+                                    </p>
+                                )}
                             </div>
                             <div className="border border-slate-200 rounded-xl p-3">
                                 <p className="text-xs text-slate-400">Payment</p>
                                 <p className="font-semibold text-slate-800 capitalize mt-1">
-                                    {selectedSale.paymentMethod}
+                                    {selectedSale.saleMode === 'wholesale' ? 'B2B • ' : ''}
+                                    {selectedSale.paymentMethod === 'credit' ? 'Credit / Udhaar' : selectedSale.paymentMethod}
                                 </p>
+                                {selectedSale.paymentMethod === 'credit' && (
+                                    <div className="mt-1 space-y-0.5 text-[11px] font-mono">
+                                        <div className="text-emerald-700">
+                                            Paid: {formatCurrency(selectedSale.amountPaid || 0)}
+                                        </div>
+                                        <div className={Number(selectedSale.dueAmount || 0) > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
+                                            Due: {formatCurrency(selectedSale.dueAmount || 0)}
+                                        </div>
+                                    </div>
+                                )}
                                 {selectedSale.paymentMethod === 'split' &&
                                     Array.isArray(selectedSale.paymentBreakdown) &&
                                     selectedSale.paymentBreakdown.length > 0 && (
@@ -848,7 +922,14 @@ export default function Sales() {
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td className="py-2.5 px-3 text-right font-mono">{item.quantity}</td>
+                                            <td className="py-2.5 px-3 text-right font-mono">
+                                                {item.quantity}
+                                                {Number(item.freeQuantity || 0) > 0 && (
+                                                    <span className="block text-[10px] text-emerald-700 font-semibold">
+                                                        +{item.freeQuantity} free
+                                                    </span>
+                                                )}
+                                            </td>
                                             <td className="py-2.5 px-3 text-right font-mono">{formatCurrency(item.price)}</td>
                                             <td className="py-2.5 px-3 text-right font-mono font-semibold">
                                                 {formatCurrency(item.subtotal)}

@@ -20,14 +20,43 @@ const purchaseSchema = new mongoose.Schema(
         },
         medicineName: String,
         batchNumber: String,
+        expiryDate: {
+          type: Date,
+        },
+        purchaseUnit: {
+          type: String,
+          default: 'Strip',
+          trim: true,
+        },
+        packsPerPurchaseUnit: {
+          type: Number,
+          default: 1,
+          min: 1,
+        },
         quantity: {
           type: Number,
           required: true,
           min: 1,
         },
+        freeQuantity: {
+          type: Number,
+          default: 0,
+          min: 0,
+        },
         price: {
           type: Number,
           required: true,
+          min: 0,
+        },
+        gstRate: {
+          type: Number,
+          default: 0,
+          min: 0,
+          max: 100,
+        },
+        gstAmount: {
+          type: Number,
+          default: 0,
           min: 0,
         },
         subtotal: {
@@ -36,6 +65,11 @@ const purchaseSchema = new mongoose.Schema(
         },
       },
     ],
+    totalGstAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     totalCost: {
       type: Number,
       required: true,

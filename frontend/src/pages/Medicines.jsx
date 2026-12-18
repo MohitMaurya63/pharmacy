@@ -10,6 +10,7 @@ import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import ImageUploadField from '../components/common/ImageUploadField'
 import { TableSkeleton } from '../components/common/Skeleton'
 
@@ -31,6 +32,7 @@ export default function Medicines() {
         batchNumber: '',
         price: '',
         purchasePrice: '',
+        wholesalePrice: '',
         mrp: '',
         quantity: '',
         expiryDate: '',
@@ -42,6 +44,7 @@ export default function Medicines() {
         rackLocation: '',
         manufacturer: '',
         genericSalt: '',
+        compositions: [{ saltName: '', strength: '' }],
         scheduleType: 'OTC',
         packType: 'Strip',
         unitsPerPack: '1',
@@ -86,7 +89,7 @@ export default function Medicines() {
         isCombo: true,
     })
     const [formData, setFormData] = useState(initialForm)
-    const [searchTerm, setSearchTerm] = useState('')
+    const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '')
     const [itemTypeFilter, setItemTypeFilter] = useState('')
     const [categoryFilter, setCategoryFilter] = useState('')
     const [supplierFilter, setSupplierFilter] = useState('')
@@ -173,12 +176,19 @@ export default function Medicines() {
     }
 
     const urlFilter = searchParams.get('filter') || ''
+    const urlSearch = searchParams.get('search') || ''
     useEffect(() => {
         if (urlFilter !== stockFilter) {
             setStockFilter(urlFilter)
             setPage(1)
         }
     }, [urlFilter])
+    useEffect(() => {
+        if (urlSearch !== searchTerm) {
+            setSearchTerm(urlSearch)
+            setPage(1)
+        }
+    }, [urlSearch])
 
     const handleFilterChange = (val) => {
         setStockFilter(val)
@@ -359,6 +369,75 @@ export default function Medicines() {
         }
     }
 
+    const [showNewRackInput, setShowNewRackInput] = useState(false)
+    const [newRackName, setNewRackName] = useState('')
+    const [showNewSaltInput, setShowNewSaltInput] = useState(false)
+    const [newSaltName, setNewSaltName] = useState('')
+
+    const rackOptions = React.useMemo(() => {
+        const base = Array.isArray(settings?.rackLocations) ? settings.rackLocations : []
+        const fromMeds = medicines.map((m) => String(m.rackLocation || '').trim()).filter(Boolean)
+        return Array.from(new Set([...base, ...fromMeds])).sort()
+    }, [settings?.rackLocations, medicines])
+
+    const saltOptions = React.useMemo(() => {
+        const base = Array.isArray(settings?.saltCatalog) ? settings.saltCatalog : []
+        const fromMeds = medicines.flatMap((m) =>
+            Array.isArray(m.compositions) && m.compositions.length > 0
+                ? m.compositions.map((c) => String(c.saltName || '').trim())
+                : []
+        ).filter(Boolean)
+        return Array.from(new Set([...base, ...fromMeds])).sort()
+    }, [settings?.saltCatalog, medicines])
+
+    const parseSaltToCompositions = (med) => {
+        if (Array.isArray(med?.compositions) && med.compositions.length > 0) {
+            return med.compositions.map((c) => ({
+                saltName: c.saltName || '',
+                strength: c.strength || '',
+            }))
+        }
+        const raw = String(med?.genericSalt || '').trim()
+        if (!raw) return [{ saltName: '', strength: '' }]
+        return raw.split('+').map((part) => {
+            const p = part.trim()
+            const match = p.match(/^(.+?)\s+(\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu|%|w\/w|w\/v).*)$/i)
+            if (match) {
+                return { saltName: match[1].trim(), strength: match[2].trim() }
+            }
+            return { saltName: p, strength: '' }
+        })
+    }
+
+    const handleAddRackMaster = async () => {
+        const trimmed = newRackName.trim()
+        if (!trimmed) return
+        const nextList = Array.from(new Set([...rackOptions, trimmed]))
+        try {
+            await updateSettings({ rackLocations: nextList })
+            setFormData((prev) => ({ ...prev, rackLocation: trimmed }))
+            setNewRackName('')
+            setShowNewRackInput(false)
+            toast.success(`Rack "${trimmed}" added to master`)
+        } catch {
+            toast.error('Failed to add rack to master')
+        }
+    }
+
+    const handleAddSaltMaster = async () => {
+        const trimmed = newSaltName.trim()
+        if (!trimmed) return
+        const nextList = Array.from(new Set([...saltOptions, trimmed]))
+        try {
+            await updateSettings({ saltCatalog: nextList })
+            setNewSaltName('')
+            setShowNewSaltInput(false)
+            toast.success(`Salt "${trimmed}" added to master`)
+        } catch {
+            toast.error('Failed to add salt to master')
+        }
+    }
+
     const handleEditMedicine = (med) => {
         setModalError('')
         setFormData({
@@ -372,6 +451,7 @@ export default function Medicines() {
             batchNumber: med.batchNumber || '',
             price: med.price !== undefined ? String(med.price) : '',
             purchasePrice: med.purchasePrice !== undefined ? String(med.purchasePrice) : '',
+            wholesalePrice: med.wholesalePrice !== undefined ? String(med.wholesalePrice) : '',
             mrp: med.mrp !== undefined ? String(med.mrp) : '',
             quantity: med.quantity !== undefined ? String(med.quantity) : '',
             expiryDate: formatDateInput(med.expiryDate),
@@ -383,6 +463,7 @@ export default function Medicines() {
             rackLocation: med.rackLocation || '',
             manufacturer: med.manufacturer || '',
             genericSalt: med.genericSalt || '',
+            compositions: parseSaltToCompositions(med),
             scheduleType: med.scheduleType || 'OTC',
             packType: med.packType || 'Strip',
             unitsPerPack: med.unitsPerPack !== undefined ? String(med.unitsPerPack) : '1',
@@ -532,6 +613,30 @@ export default function Medicines() {
                 setImportRows([])
                 return
             }
+            const normalizeExpiry = (raw) => {
+                const v = String(raw || '').trim()
+                if (!v) return ''
+                if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v
+                const mmYyyy = v.match(/^(\d{1,2})[\/\-](\d{4})$/)
+                if (mmYyyy) {
+                    const m = Number(mmYyyy[1])
+                    const y = Number(mmYyyy[2])
+                    if (m >= 1 && m <= 12) {
+                        const lastDay = new Date(y, m, 0).getDate()
+                        return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+                    }
+                }
+                const mmYy = v.match(/^(\d{1,2})[\/\-](\d{2})$/)
+                if (mmYy) {
+                    const m = Number(mmYy[1])
+                    const y = 2000 + Number(mmYy[2])
+                    if (m >= 1 && m <= 12) {
+                        const lastDay = new Date(y, m, 0).getDate()
+                        return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+                    }
+                }
+                return v
+            }
             const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''))
             const mapped = lines.slice(1).map((line) => {
                 const cols = parseCSVLine(line)
@@ -543,24 +648,24 @@ export default function Medicines() {
                     return ''
                 }
                 return {
-                    name: get('name', 'medicinename'),
-                    genericSalt: get('genericsalt', 'salt', 'composition'),
-                    category: get('category'),
+                    name: get('name', 'medicinename', 'itemname', 'productname', 'product', 'particulars', 'item'),
+                    genericSalt: get('genericsalt', 'salt', 'composition', 'generic'),
+                    category: get('category', 'group', 'itemgroup') || 'General',
                     batchNumber: get('batchnumber', 'batch', 'batchno'),
-                    supplier: get('supplier', 'suppliername'),
-                    manufacturer: get('manufacturer', 'mfg'),
+                    supplier: get('supplier', 'suppliername', 'party', 'partyname'),
+                    manufacturer: get('manufacturer', 'mfg', 'company', 'comp', 'mfgname'),
                     scheduleType: get('schedule', 'scheduletype') || 'OTC',
                     hsnCode: get('hsncode', 'hsn'),
-                    rackLocation: get('rack', 'racklocation'),
-                    purchasePrice: get('purchaseprice', 'purchaserate', 'cost'),
-                    price: get('sellingprice', 'price', 'rate'),
+                    rackLocation: get('rack', 'racklocation', 'rackno', 'shelf', 'location'),
+                    purchasePrice: get('purchaseprice', 'purchaserate', 'prate', 'purrate', 'netrate', 'cost'),
+                    price: get('sellingprice', 'srate', 'salerate', 'price', 'rate'),
                     mrp: get('mrp'),
-                    quantity: get('quantity', 'qty', 'stock'),
-                    reorderLevel: get('reorderlevel', 'reorder'),
-                    gstRate: get('gst', 'gstrate', 'gstpercent'),
-                    expiryDate: get('expirydate', 'expiry', 'exp'),
-                    barcode: get('barcode'),
-                    description: get('description', 'notes'),
+                    quantity: get('quantity', 'qty', 'stock', 'clstock', 'closingstock', 'balqty', 'balance'),
+                    reorderLevel: get('reorderlevel', 'reorder', 'minqty'),
+                    gstRate: get('gst', 'gstrate', 'gstpercent', 'igst', 'tax', 'taxpercent'),
+                    expiryDate: normalizeExpiry(get('expirydate', 'expdate', 'expirydt', 'expiry', 'exp')),
+                    barcode: get('barcode', 'bar', 'ean'),
+                    description: get('description', 'notes', 'pack', 'packing'),
                 }
             })
             setImportRows(mapped)
@@ -625,9 +730,10 @@ export default function Medicines() {
                                     setImportSupplierId(suppliers[0]?._id || '')
                                     setShowImportModal(true)
                                 }}
-                                className="btn-secondary"
+                                className="btn-secondary inline-flex items-center gap-1.5"
                             >
-                                Import CSV
+                                {ActionIcons.upload}
+                                <span>Import CSV</span>
                             </button>
                             <button
                                 type="button"
@@ -636,9 +742,10 @@ export default function Medicines() {
                                     setModalError('')
                                     setShowForm(true)
                                 }}
-                                className="btn-primary"
+                                className="btn-primary inline-flex items-center gap-1.5"
                             >
-                                + Add Medicine
+                                {ActionIcons.plus}
+                                <span>Add Medicine</span>
                             </button>
                         </>
                     )}
@@ -946,16 +1053,137 @@ export default function Medicines() {
                                     ))}
                                 </select>
                             </div>
-                            <div className="sm:col-span-2 lg:col-span-6">
-                                <label className="field-label mb-1">Generic Salt / Composition</label>
-                                <input
-                                    type="text"
-                                    name="genericSalt"
-                                    placeholder="e.g. Paracetamol 500mg + Caffeine 30mg"
-                                    value={formData.genericSalt}
-                                    onChange={handleChange}
-                                    className="input-field"
-                                />
+                            <div className="sm:col-span-2 lg:col-span-6 space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="field-label">Generic Salt / Composition (Multi-line)</label>
+                                    <div className="flex items-center gap-2">
+                                        {showNewSaltInput ? (
+                                            <div className="flex items-center gap-1">
+                                                <input
+                                                    type="text"
+                                                    placeholder="New salt name"
+                                                    value={newSaltName}
+                                                    onChange={(e) => setNewSaltName(e.target.value)}
+                                                    className="input-field py-0.5 text-xs w-32"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAddSaltMaster}
+                                                    className="text-[11px] font-semibold text-teal-700 hover:underline"
+                                                >
+                                                    Save
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowNewSaltInput(false)}
+                                                    className="text-[11px] text-slate-400 hover:text-slate-600"
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowNewSaltInput(true)}
+                                                className="text-[11px] font-semibold text-slate-600 hover:text-teal-700"
+                                            >
+                                                + New Salt Master
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setFormData((prev) => ({
+                                                    ...prev,
+                                                    compositions: [...(prev.compositions || []), { saltName: '', strength: '' }],
+                                                }))
+                                            }
+                                            className="text-[11px] font-semibold text-teal-700 hover:underline"
+                                        >
+                                            + Add Line
+                                        </button>
+                                    </div>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {(formData.compositions || [{ saltName: '', strength: '' }]).map((comp, idx) => (
+                                        <div key={idx} className="flex items-center gap-1.5">
+                                            <select
+                                                value={comp.saltName}
+                                                onChange={(e) => {
+                                                    const val = e.target.value
+                                                    setFormData((prev) => {
+                                                        const next = (prev.compositions || []).map((c, i) =>
+                                                            i === idx ? { ...c, saltName: val } : c
+                                                        )
+                                                        return {
+                                                            ...prev,
+                                                            compositions: next,
+                                                            genericSalt: next
+                                                                .filter((c) => c.saltName)
+                                                                .map((c) => (c.strength ? `${c.saltName} ${c.strength}` : c.saltName))
+                                                                .join(' + '),
+                                                        }
+                                                    })
+                                                }}
+                                                className="input-field flex-1"
+                                            >
+                                                <option value="">Select Composition / Salt</option>
+                                                {comp.saltName && !saltOptions.includes(comp.saltName) && (
+                                                    <option value={comp.saltName}>{comp.saltName}</option>
+                                                )}
+                                                {saltOptions.map((s) => (
+                                                    <option key={s} value={s}>
+                                                        {s}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <input
+                                                type="text"
+                                                placeholder="Strength (e.g. 500mg)"
+                                                value={comp.strength}
+                                                onChange={(e) => {
+                                                    const val = e.target.value
+                                                    setFormData((prev) => {
+                                                        const next = (prev.compositions || []).map((c, i) =>
+                                                            i === idx ? { ...c, strength: val } : c
+                                                        )
+                                                        return {
+                                                            ...prev,
+                                                            compositions: next,
+                                                            genericSalt: next
+                                                                .filter((c) => c.saltName)
+                                                                .map((c) => (c.strength ? `${c.saltName} ${c.strength}` : c.saltName))
+                                                                .join(' + '),
+                                                        }
+                                                    })
+                                                }}
+                                                className="input-field w-36 font-mono"
+                                            />
+                                            {(formData.compositions || []).length > 1 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setFormData((prev) => {
+                                                            const next = (prev.compositions || []).filter((_, i) => i !== idx)
+                                                            return {
+                                                                ...prev,
+                                                                compositions: next,
+                                                                genericSalt: next
+                                                                    .filter((c) => c.saltName)
+                                                                    .map((c) => (c.strength ? `${c.saltName} ${c.strength}` : c.saltName))
+                                                                    .join(' + '),
+                                                            }
+                                                        })
+                                                    }
+                                                    className="text-rose-500 hover:text-rose-700 font-bold text-xs px-1"
+                                                    title="Remove line"
+                                                >
+                                                    ×
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
                             <div className="lg:col-span-3">
                                 <label className="field-label mb-1">Drug Schedule</label>
@@ -1004,7 +1232,9 @@ export default function Medicines() {
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div>
-                                <label className="field-label mb-1">Batch Number *</label>
+                                <label className="field-label mb-1">
+                                    Batch Number {Number(formData.quantity || 0) > 0 ? '*' : '(Optional if Qty 0)'}
+                                </label>
                                 <input
                                     type="text"
                                     name="batchNumber"
@@ -1012,18 +1242,20 @@ export default function Medicines() {
                                     value={formData.batchNumber}
                                     onChange={handleChange}
                                     className="input-field font-mono"
-                                    required
+                                    required={Number(formData.quantity || 0) > 0}
                                 />
                             </div>
                             <div>
-                                <label className="field-label mb-1">Expiry Date *</label>
+                                <label className="field-label mb-1">
+                                    Expiry Date {Number(formData.quantity || 0) > 0 ? '*' : '(Optional if Qty 0)'}
+                                </label>
                                 <input
                                     type="date"
                                     name="expiryDate"
                                     value={formData.expiryDate}
                                     onChange={handleChange}
                                     className="input-field font-mono"
-                                    required
+                                    required={Number(formData.quantity || 0) > 0}
                                 />
                             </div>
                             <div>
@@ -1091,6 +1323,21 @@ export default function Medicines() {
                                     step="0.01"
                                 />
                             </div>
+                            {settings?.wholesaleEnabled && (
+                                <div>
+                                    <label className="field-label mb-1">Supply / PTR Rate</label>
+                                    <input
+                                        type="number"
+                                        name="wholesalePrice"
+                                        placeholder="0.00"
+                                        value={formData.wholesalePrice}
+                                        onChange={handleChange}
+                                        className="input-field font-mono"
+                                        min="0"
+                                        step="0.01"
+                                    />
+                                </div>
+                            )}
                             <div>
                                 <label className="field-label mb-1">GST Rate %</label>
                                 <input
@@ -1171,15 +1418,61 @@ export default function Medicines() {
                                 </label>
                             </div>
                             <div>
-                                <label className="field-label mb-1">Rack / Shelf</label>
-                                <input
-                                    type="text"
-                                    name="rackLocation"
-                                    placeholder="e.g. A-12"
-                                    value={formData.rackLocation}
-                                    onChange={handleChange}
-                                    className="input-field"
-                                />
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="field-label">Rack / Shelf</label>
+                                    {!showNewRackInput ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowNewRackInput(true)}
+                                            className="text-[10px] font-semibold text-teal-700 hover:underline"
+                                        >
+                                            + Add Rack
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowNewRackInput(false)}
+                                            className="text-[10px] text-slate-400 hover:text-slate-600"
+                                        >
+                                            Cancel
+                                        </button>
+                                    )}
+                                </div>
+                                {showNewRackInput ? (
+                                    <div className="flex items-center gap-1">
+                                        <input
+                                            type="text"
+                                            placeholder="e.g. A-12"
+                                            value={newRackName}
+                                            onChange={(e) => setNewRackName(e.target.value)}
+                                            className="input-field flex-1"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={handleAddRackMaster}
+                                            className="btn-primary py-1 px-2.5 text-xs"
+                                        >
+                                            Save
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <select
+                                        name="rackLocation"
+                                        value={formData.rackLocation}
+                                        onChange={handleChange}
+                                        className="input-field"
+                                    >
+                                        <option value="">-- Select Rack / Shelf --</option>
+                                        {formData.rackLocation && !rackOptions.includes(formData.rackLocation) && (
+                                            <option value={formData.rackLocation}>{formData.rackLocation}</option>
+                                        )}
+                                        {rackOptions.map((rack) => (
+                                            <option key={rack} value={rack}>
+                                                {rack}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1319,9 +1612,9 @@ export default function Medicines() {
                     <TableSkeleton rows={6} cols={6} />
                 ) : (
                     <>
-                        <div className="hidden lg:block overflow-x-auto">
+                        <div className="hidden lg:block overflow-x-auto max-h-[68vh]">
                             <table className="w-full">
-                                <thead>
+                                <thead className="table-head-sticky">
                                     <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                         <th className="text-left py-2.5 px-3">Name</th>
                                         <th className="text-left py-2.5 px-3">Category</th>
@@ -1444,13 +1737,15 @@ export default function Medicines() {
                                                     )}
                                                 </td>
                                                 <td className="text-center py-2.5 px-3 whitespace-nowrap">
-                                                    <div className="inline-flex items-center gap-3">
+                                                    <div className="inline-flex items-center gap-1.5">
                                                         <button
                                                             type="button"
                                                             onClick={() => setSelectedMedicine(med)}
-                                                            className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                            title="View Details"
+                                                            aria-label="View Details"
+                                                            className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                         >
-                                                            View
+                                                            {ActionIcons.eye}
                                                         </button>
                                                         {isAdmin && (
                                                             <>
@@ -1458,24 +1753,30 @@ export default function Medicines() {
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => openAdjustModal(med)}
-                                                                        className="text-amber-700 hover:text-amber-900 text-xs font-semibold"
+                                                                        title="Adjust Stock"
+                                                                        aria-label="Adjust Stock"
+                                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-amber-200 bg-amber-50/70 text-amber-700 hover:bg-amber-100"
                                                                     >
-                                                                        Adjust
+                                                                        {ActionIcons.adjust}
                                                                     </button>
                                                                 )}
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleEditMedicine(med)}
-                                                                    className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                                    title="Edit Medicine"
+                                                                    aria-label="Edit Medicine"
+                                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                                 >
-                                                                    Edit
+                                                                    {ActionIcons.edit}
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleDelete(med._id)}
-                                                                    className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                                    title="Delete Medicine"
+                                                                    aria-label="Delete Medicine"
+                                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100"
                                                                 >
-                                                                    Delete
+                                                                    {ActionIcons.trash}
                                                                 </button>
                                                             </>
                                                         )}
@@ -1525,29 +1826,32 @@ export default function Medicines() {
                                     </div>
                                     <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                                         <span className="font-mono text-slate-500">{med.barcode || 'No barcode'}</span>
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex items-center gap-1.5">
                                             <button
                                                 type="button"
                                                 onClick={() => setSelectedMedicine(med)}
-                                                className="text-slate-600 hover:text-slate-900 font-semibold"
+                                                title="View Details"
+                                                className="p-1.5 rounded-md border border-slate-200 text-slate-700"
                                             >
-                                                View
+                                                {ActionIcons.eye}
                                             </button>
                                             {isAdmin && (
                                                 <>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleEditMedicine(med)}
-                                                        className="text-teal-700 hover:text-teal-900 font-semibold"
+                                                        title="Edit Medicine"
+                                                        className="p-1.5 rounded-md border border-teal-200 text-teal-700"
                                                     >
-                                                        Edit
+                                                        {ActionIcons.edit}
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDelete(med._id)}
-                                                        className="text-rose-600 hover:text-rose-800 font-semibold"
+                                                        title="Delete Medicine"
+                                                        className="p-1.5 rounded-md border border-rose-200 text-rose-600"
                                                     >
-                                                        Delete
+                                                        {ActionIcons.trash}
                                                     </button>
                                                 </>
                                             )}
@@ -1917,7 +2221,10 @@ export default function Medicines() {
                 <div className="space-y-4">
                     <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <span>
-                            Upload a CSV file (max 500 rows). Expiry Date should be <span className="font-mono font-semibold">YYYY-MM-DD</span>.
+                            Upload a CSV file (max 500 rows) — <strong>Marg ERP exported CSVs supported</strong>. Expiry Date accepts{' '}
+                            <span className="font-mono font-semibold">YYYY-MM-DD</span>,{' '}
+                            <span className="font-mono font-semibold">MM/YYYY</span>, or{' '}
+                            <span className="font-mono font-semibold">MM/YY</span>.
                         </span>
                         <button
                             type="button"

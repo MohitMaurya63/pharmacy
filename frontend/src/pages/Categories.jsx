@@ -7,6 +7,7 @@ import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import { PageSkeleton } from '../components/common/Skeleton'
 
 const FALLBACK_CATEGORY = 'Uncategorized'
@@ -554,7 +555,7 @@ export default function Categories() {
 
                         <div className="hidden lg:block overflow-x-auto">
                             <table className="w-full">
-                                <thead>
+                                <thead className="table-head-sticky">
                                     <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                         <th className="text-left py-2.5 px-3">Category</th>
                                         <th className="text-right py-2.5 px-3">Items</th>
@@ -600,16 +601,18 @@ export default function Categories() {
                                                 {formatDate(category.lastUpdated)}
                                             </td>
                                             <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                                <div className="inline-flex items-center gap-3">
+                                                <div className="inline-flex items-center gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={(event) => {
                                                             event.stopPropagation()
                                                             handleViewCategory(category.name)
                                                         }}
-                                                        className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                        title="View Category"
+                                                        aria-label="View Category"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                     >
-                                                        View
+                                                        {ActionIcons.eye}
                                                     </button>
                                                     {isAdmin && (
                                                         <>
@@ -619,9 +622,11 @@ export default function Categories() {
                                                                     event.stopPropagation()
                                                                     handleEditCategory(category.name)
                                                                 }}
-                                                                className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                                title="Edit Category"
+                                                                aria-label="Edit Category"
+                                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                             >
-                                                                Edit
+                                                                {ActionIcons.edit}
                                                             </button>
                                                             <button
                                                                 type="button"
@@ -629,9 +634,11 @@ export default function Categories() {
                                                                     event.stopPropagation()
                                                                     handleArchiveCategory(category.name)
                                                                 }}
-                                                                className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                                title="Archive Category"
+                                                                aria-label="Archive Category"
+                                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100"
                                                             >
-                                                                Archive
+                                                                {ActionIcons.trash}
                                                             </button>
                                                         </>
                                                     )}

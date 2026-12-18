@@ -5,6 +5,9 @@ const StockAdjustment = require('../models/StockAdjustment');
 const SupplierReturn = require('../models/SupplierReturn');
 const Counter = require('../models/Counter');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination');
+const { adjustStockBatches } = require('../utils/batchInventory');
+const { generateDebitNotePDF } = require('../utils/pdfGenerator');
+const Settings = require('../models/Settings');
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -284,6 +287,7 @@ const createSupplierReturn = async (req, res) => {
       return res.status(404).json({ message: 'Supplier not found' });
     }
 
+    const debitNoteNumber = await generateDebitNoteNumber();
     const processedItems = [];
     let totalAmount = 0;
 
@@ -310,8 +314,16 @@ const createSupplierReturn = async (req, res) => {
       totalAmount += subtotal;
 
       const previousQuantity = medicine.quantity;
-      medicine.quantity -= qty;
-      await medicine.save();
+      await adjustStockBatches({
+        medicine,
+        deltaPacks: -qty,
+        includeExpired: true,
+        referenceType: 'SupplierReturn',
+        referenceNumber: debitNoteNumber,
+        notes: `Supplier Debit Note (${supplierDoc.supplierName}): ${notes || reason || 'expiry return'}`,
+        performedBy: req.user._id,
+      });
+      const updatedMed = await Medicine.findById(medicine._id);
 
       await StockAdjustment.create({
         medicineId: medicine._id,
@@ -320,7 +332,7 @@ const createSupplierReturn = async (req, res) => {
         type: reason === 'damaged' ? 'damage' : reason === 'expired' || reason === 'near_expiry' ? 'expiry' : 'other',
         delta: -qty,
         previousQuantity,
-        newQuantity: medicine.quantity,
+        newQuantity: updatedMed ? updatedMed.quantity : Math.max(0, previousQuantity - qty),
         reason: `Supplier Debit Note (${supplierDoc.supplierName}): ${notes || reason || 'expiry return'}`,
         adjustedBy: req.user._id,
       });
@@ -336,7 +348,6 @@ const createSupplierReturn = async (req, res) => {
       });
     }
 
-    const debitNoteNumber = await generateDebitNoteNumber();
     const created = await SupplierReturn.create({
       debitNoteNumber,
       supplier: supplierDoc._id,
@@ -375,6 +386,104 @@ const settleSupplierReturn = async (req, res) => {
   }
 };
 
+// @desc    Bulk import suppliers from CSV rows
+// @route   POST /api/suppliers/bulk-import
+// @access  Private/Admin
+const bulkImportSuppliers = async (req, res) => {
+  try {
+    const rows = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ message: 'Please provide at least one supplier row' });
+    }
+    if (rows.length > 500) {
+      return res.status(400).json({ message: 'Maximum 500 suppliers can be imported per batch' });
+    }
+
+    const existing = await Supplier.find({}).select('supplierName phone').lean();
+    const seenNames = new Set(existing.map((s) => String(s.supplierName || '').trim().toLowerCase()));
+
+    const toInsert = [];
+    const errors = [];
+
+    rows.forEach((raw, idx) => {
+      const rowNum = idx + 1;
+      const supplierName = String(raw.supplierName || '').trim();
+      const phone = String(raw.phone || '').trim();
+      const address = String(raw.address || '').trim();
+
+      if (!supplierName || !phone || !address) {
+        errors.push({
+          row: rowNum,
+          name: supplierName || '(unnamed)',
+          message: 'Supplier Name, Phone, and Address are required',
+        });
+        return;
+      }
+
+      const nameKey = supplierName.toLowerCase();
+      if (seenNames.has(nameKey)) {
+        errors.push({
+          row: rowNum,
+          name: supplierName,
+          message: 'Duplicate supplier name already exists',
+        });
+        return;
+      }
+      seenNames.add(nameKey);
+
+      toInsert.push({
+        supplierName,
+        phone,
+        email: raw.email ? String(raw.email).trim().toLowerCase() : '',
+        address,
+        city: raw.city ? String(raw.city).trim() : '',
+        state: raw.state ? String(raw.state).trim() : '',
+        pincode: raw.pincode ? String(raw.pincode).trim() : '',
+        gstNumber: raw.gstNumber ? String(raw.gstNumber).trim().toUpperCase() : '',
+        contactPerson: raw.contactPerson ? String(raw.contactPerson).trim() : '',
+        isActive: true,
+      });
+    });
+
+    let importedCount = 0;
+    if (toInsert.length > 0) {
+      const inserted = await Supplier.insertMany(toInsert, { ordered: false });
+      importedCount = inserted.length;
+    }
+
+    res.status(201).json({
+      importedCount,
+      skippedCount: errors.length,
+      errors: errors.slice(0, 25),
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Download PDF Debit Note for a supplier return
+// @route   GET /api/suppliers/returns/:id/pdf
+// @access  Private
+const downloadSupplierReturnPDF = async (req, res) => {
+  try {
+    const supplierReturn = await SupplierReturn.findById(req.params.id).populate(
+      'supplier',
+      'supplierName phone email address gstNumber'
+    );
+    if (!supplierReturn) {
+      return res.status(404).json({ message: 'Supplier return not found' });
+    }
+    const settings = (await Settings.findOne().lean()) || {};
+    const pdfBuffer = await generateDebitNotePDF(supplierReturn.toObject(), settings);
+    const filename = `DebitNote-${supplierReturn.debitNoteNumber || supplierReturn._id}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(pdfBuffer);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getSuppliers,
   getSupplierById,
@@ -384,4 +493,6 @@ module.exports = {
   getSupplierReturns,
   createSupplierReturn,
   settleSupplierReturn,
+  downloadSupplierReturnPDF,
+  bulkImportSuppliers,
 };

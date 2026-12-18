@@ -18,8 +18,10 @@ yarn-error.log
 
 # Build output
 dist/
+dist-electron/
 build/
 *.tgz
+*.exe
 
 # OS
 Thumbs.db

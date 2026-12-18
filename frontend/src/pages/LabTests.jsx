@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { useUI } from '../context/UIContext'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import ImageUploadField from '../components/common/ImageUploadField'
 import { TableSkeleton } from '../components/common/Skeleton'
 import LabTestsTab from '../components/reports/LabTestsTab'
@@ -508,7 +509,7 @@ export default function LabTests() {
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-sm">
-                                    <thead>
+                                    <thead className="table-head-sticky">
                                         <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                             <th className="text-left py-2.5 px-3">Test / Checkup Name</th>
                                             <th className="text-left py-2.5 px-3">Category</th>
@@ -586,20 +587,24 @@ export default function LabTests() {
                                                     </td>
                                                     {isAdmin && (
                                                         <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                                            <div className="inline-flex items-center gap-3">
+                                                            <div className="inline-flex items-center gap-1.5">
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleEditTest(t)}
-                                                                    className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                                    title="Edit Lab Test"
+                                                                    aria-label="Edit Lab Test"
+                                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                                 >
-                                                                    Edit
+                                                                    {ActionIcons.edit}
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleDelete(t)}
-                                                                    className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                                    title="Delete Lab Test"
+                                                                    aria-label="Delete Lab Test"
+                                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100"
                                                                 >
-                                                                    Delete
+                                                                    {ActionIcons.trash}
                                                                 </button>
                                                             </div>
                                                         </td>

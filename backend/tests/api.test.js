@@ -215,16 +215,26 @@ describe('Pharmacy POS End-to-End API Suite', () => {
     const medAfterReturn = await apiRequest(`/medicines/${createdMedicineId}`, { token });
     assert.equal(medAfterReturn.data.quantity, 15);
 
-    // Cancel remaining 3 units: stock 15 -> 18 (not 19!)
-    const cancelRes = await apiRequest(`/sales/${createdSaleId}/cancel`, {
+    // Partial-return bill cannot be cancelled directly (business rule)
+    const blockedCancelRes = await apiRequest(`/sales/${createdSaleId}/cancel`, {
       method: 'PUT',
       token,
     });
-    assert.equal(cancelRes.status, 200);
-    assert.equal(cancelRes.data.status, 'cancelled');
+    assert.equal(blockedCancelRes.status, 400);
 
-    const medAfterCancel = await apiRequest(`/medicines/${createdMedicineId}`, { token });
-    assert.equal(medAfterCancel.data.quantity, 18);
+    // Return remaining 3 units via /return: stock 15 -> 18 (not 19!)
+    const returnRestRes = await apiRequest(`/sales/${createdSaleId}/return`, {
+      method: 'PUT',
+      token,
+      body: {
+        items: [{ medicineId: createdMedicineId, quantity: 3 }],
+        reason: 'Remaining units return',
+      },
+    });
+    assert.equal(returnRestRes.status, 200);
+
+    const medAfterReturnAll = await apiRequest(`/medicines/${createdMedicineId}`, { token });
+    assert.equal(medAfterReturnAll.data.quantity, 18);
   });
 
   it('returns consistent analytics and customer segment filters', async () => {

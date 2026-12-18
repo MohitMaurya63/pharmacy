@@ -50,6 +50,11 @@ const saleSchema = new mongoose.Schema(
           enum: ['pack', 'loose'],
           default: 'pack',
         },
+        freeQuantity: {
+          type: Number,
+          default: 0,
+          min: 0,
+        },
         packType: {
           type: String,
           default: 'Strip',
@@ -102,8 +107,50 @@ const saleSchema = new mongoose.Schema(
     },
     paymentMethod: {
       type: String,
-      enum: ['cash', 'card', 'cheque', 'digital', 'split'],
+      enum: ['cash', 'card', 'cheque', 'digital', 'split', 'credit'],
       required: true,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['paid', 'partial', 'unpaid'],
+      default: 'paid',
+    },
+    amountPaid: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    dueAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    saleMode: {
+      type: String,
+      enum: ['retail', 'wholesale'],
+      default: 'retail',
+    },
+    saleChannel: {
+      type: String,
+      enum: ['pos', 'online'],
+      default: 'pos',
+    },
+    onlineOrderNumber: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    customerGstin: {
+      type: String,
+      default: '',
+      trim: true,
+      uppercase: true,
+    },
+    customerDlNumber: {
+      type: String,
+      default: '',
+      trim: true,
+      uppercase: true,
     },
     paymentBreakdown: [
       {

@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { shiftAPI } from '../../services/api'
 import { formatCurrency } from '../../utils/format'
 import { exportToCSV } from '../../utils/csvExport'
 import { printReportDocument } from '../../utils/reportPrint'
@@ -495,6 +496,14 @@ export function StaffPerformanceTab({
     const staff = Array.isArray(data?.staff) ? data.staff : []
     const pay = summary.paymentTotals || {}
     const totalRev = Number(summary.totalRevenue || 0)
+    const [shifts, setShifts] = useState([])
+
+    useEffect(() => {
+        shiftAPI
+            .getAll()
+            .then((res) => setShifts(res.data?.data || []))
+            .catch(() => setShifts([]))
+    }, [startDate, endDate])
 
     const periodText = startDate || endDate ? `${startDate || 'Start'} to ${endDate || 'Today'}` : 'All Time'
 
@@ -806,6 +815,77 @@ export function StaffPerformanceTab({
                                         <td className="py-2 px-2.5 text-right font-mono text-amber-700">{formatCurrency(s.totalDiscount)}</td>
                                         <td className="py-2 px-2.5 text-right font-mono font-bold text-teal-700">{formatCurrency(s.totalRevenue)}</td>
                                         <td className="py-2 px-2.5 text-right font-mono">{s.sharePct}%</td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {/* Cash Drawer & Shift Closing History */}
+            <div className="surface-card p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                        Cash Drawer &amp; Shift Closing Tally
+                    </h3>
+                    <span className="pill text-[10px]">{shifts.length} shifts</span>
+                </div>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                        <thead className="table-head-sticky">
+                            <tr className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                                <th className="text-left py-2 px-2.5">Staff</th>
+                                <th className="text-left py-2 px-2.5">Opened / Closed</th>
+                                <th className="text-right py-2 px-2.5">Opening</th>
+                                <th className="text-right py-2 px-2.5">Cash Sales</th>
+                                <th className="text-right py-2 px-2.5">UPI / Card</th>
+                                <th className="text-right py-2 px-2.5">Expected</th>
+                                <th className="text-right py-2 px-2.5">Actual</th>
+                                <th className="text-right py-2 px-2.5">Diff</th>
+                                <th className="text-center py-2 px-2.5">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {shifts.length === 0 ? (
+                                <tr>
+                                    <td colSpan={9} className="py-6 text-center text-slate-400">
+                                        No cash drawer shifts recorded yet. Open a shift from POS Billing!
+                                    </td>
+                                </tr>
+                            ) : (
+                                shifts.map((sh) => (
+                                    <tr key={sh._id} className="table-row border-b border-slate-100 last:border-b-0">
+                                        <td className="py-2 px-2.5 font-semibold text-slate-800">{sh.staffName}</td>
+                                        <td className="py-2 px-2.5 text-[11px] text-slate-500 whitespace-nowrap">
+                                            <div>{new Date(sh.openedAt).toLocaleString()}</div>
+                                            {sh.closedAt && <div className="text-slate-400">→ {new Date(sh.closedAt).toLocaleString()}</div>}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-right font-mono">{formatCurrency(sh.openingCash)}</td>
+                                        <td className="py-2 px-2.5 text-right font-mono text-emerald-700">{formatCurrency(sh.cashSales)}</td>
+                                        <td className="py-2 px-2.5 text-right font-mono text-slate-600">
+                                            {formatCurrency(Number(sh.digitalSales || 0) + Number(sh.cardSales || 0))}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-right font-mono font-semibold">{formatCurrency(sh.expectedCash)}</td>
+                                        <td className="py-2 px-2.5 text-right font-mono font-semibold">
+                                            {sh.status === 'closed' ? formatCurrency(sh.actualCash) : '—'}
+                                        </td>
+                                        <td
+                                            className={`py-2 px-2.5 text-right font-mono font-bold ${
+                                                sh.status !== 'closed'
+                                                    ? 'text-slate-400'
+                                                    : Number(sh.difference || 0) === 0
+                                                      ? 'text-emerald-700'
+                                                      : 'text-rose-600'
+                                            }`}
+                                        >
+                                            {sh.status === 'closed' ? formatCurrency(sh.difference) : '—'}
+                                        </td>
+                                        <td className="py-2 px-2.5 text-center">
+                                            <span className={`badge text-[10px] capitalize ${sh.status === 'closed' ? 'badge-success' : 'badge-warning'}`}>
+                                                {sh.status}
+                                            </span>
+                                        </td>
                                     </tr>
                                 ))
                             )}

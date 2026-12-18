@@ -4,6 +4,10 @@ const Purchase = require('../models/Purchase');
 const Customer = require('../models/Customer');
 const Supplier = require('../models/Supplier');
 const Settings = require('../models/Settings');
+const Expense = require('../models/Expense');
+const MedicineBatch = require('../models/MedicineBatch');
+const StockMovement = require('../models/StockMovement');
+const { ensureMedicineBatches } = require('../utils/batchInventory');
 
 const calcGrowthPct = (current, previous) => {
   if (previous === 0) {
@@ -448,8 +452,18 @@ const getProfitAnalytics = async (req, res) => {
       }
     }
 
-    const sales = await Sale.find({ ...dateFilter, status: 'completed' }).populate('items.medicineId', 'purchasePrice name category');
-    const purchases = await Purchase.find({ ...dateFilter, status: 'received' });
+    const expenseFilter = {};
+    if (dateFilter.createdAt) {
+      expenseFilter.expenseDate = dateFilter.createdAt;
+    }
+
+    const [sales, purchases, expenses] = await Promise.all([
+      Sale.find({ ...dateFilter, status: 'completed' }).populate('items.medicineId', 'purchasePrice name category'),
+      Purchase.find({ ...dateFilter, status: 'received' }),
+      Expense.find(expenseFilter).select('amount category'),
+    ]);
+
+    const totalExpenses = Number(expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0).toFixed(2));
 
     const totalRevenue = sales.reduce((sum, sale) => sum + sale.totalAmount, 0);
     const totalCOGS = purchases.reduce((sum, purchase) => sum + purchase.totalCost, 0);
@@ -554,12 +568,16 @@ const getProfitAnalytics = async (req, res) => {
     const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
     const itemWiseProfit = itemSalesRevenue - itemPurchaseCost;
     const itemWiseMargin = itemSalesRevenue > 0 ? (itemWiseProfit / itemSalesRevenue) * 100 : 0;
+    const trueNetProfit = Number((itemWiseProfit - totalExpenses).toFixed(2));
 
     res.json({
       totalRevenue,
       medicineItemRevenue,
       serviceItemRevenue,
       totalCOGS,
+      totalExpenses,
+      expensesCount: expenses.length,
+      trueNetProfit,
       totalDiscount,
       totalTax,
       grossProfit,
@@ -663,9 +681,21 @@ const getGSTSummary = async (req, res) => {
       }
     }
 
-    const sales = await Sale.find(filter).sort({ createdAt: -1 });
+    const purchaseFilter = { status: 'received' };
+    if (filter.createdAt) {
+      purchaseFilter.createdAt = filter.createdAt;
+    }
+    const [sales, receivedPurchases] = await Promise.all([
+      Sale.find(filter).sort({ createdAt: -1 }),
+      Purchase.find(purchaseFilter).select('totalGstAmount totalCost purchaseNumber'),
+    ]);
+
+    const purchaseGstItc = Number(
+      receivedPurchases.reduce((sum, p) => sum + Number(p.totalGstAmount || 0), 0).toFixed(2)
+    );
 
     const slabMap = {};
+    const hsnMap = {};
     let totalTaxableValue = 0;
     let totalGST = 0;
     let totalDiscount = 0;
@@ -721,6 +751,27 @@ const getGSTSummary = async (req, res) => {
         slabMap[key].cgst += lineGst / 2;
         slabMap[key].sgst += lineGst / 2;
         slabMap[key].grossValue += lineGross;
+
+        const hsn = String(item.hsnCode || '').trim() || 'UNSPECIFIED';
+        const hsnKey = `${hsn}::${rate}`;
+        if (!hsnMap[hsnKey]) {
+          hsnMap[hsnKey] = {
+            hsnCode: hsn,
+            rate,
+            units: 0,
+            taxableValue: 0,
+            cgst: 0,
+            sgst: 0,
+            totalGst: 0,
+            grossValue: 0,
+          };
+        }
+        hsnMap[hsnKey].units += netQty;
+        hsnMap[hsnKey].taxableValue += lineTaxable;
+        hsnMap[hsnKey].totalGst += lineGst;
+        hsnMap[hsnKey].cgst += lineGst / 2;
+        hsnMap[hsnKey].sgst += lineGst / 2;
+        hsnMap[hsnKey].grossValue += lineGross;
       });
 
       return {
@@ -728,6 +779,8 @@ const getGSTSummary = async (req, res) => {
         billNumber: sale.billNumber,
         date: sale.createdAt,
         customerName: sale.customerName || 'Walk-in',
+        customerGstin: sale.customerGstin || '',
+        saleMode: sale.saleMode || 'retail',
         paymentMethod: sale.paymentMethod,
         gstMode: sale.gstMode || 'exclusive',
         taxableValue,
@@ -740,6 +793,7 @@ const getGSTSummary = async (req, res) => {
     });
 
     const slabs = Object.values(slabMap).sort((a, b) => a.rate - b.rate);
+    const hsnSummary = Object.values(hsnMap).sort((a, b) => b.grossValue - a.grossValue);
 
     res.json({
       totals: {
@@ -750,8 +804,12 @@ const getGSTSummary = async (req, res) => {
         totalGST,
         totalDiscount,
         totalInvoiceValue,
+        purchaseGstItc,
+        purchaseCount: receivedPurchases.length,
+        netGstPayable: Number((totalGST - purchaseGstItc).toFixed(2)),
       },
       slabs,
+      hsnSummary,
       invoices,
     });
   } catch (error) {
@@ -1367,6 +1425,225 @@ const getCustomerAnalytics = async (req, res) => {
   }
 };
 
+// @desc    Get doctor-wise prescription sales & commission analytics
+// @route   GET /api/reports/doctors
+// @access  Private
+const getDoctorAnalytics = async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const filter = {
+      status: 'completed',
+      doctorName: { $exists: true, $ne: '' },
+    };
+
+    if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        filter.createdAt.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        filter.createdAt.$lte = e;
+      }
+    }
+
+    const sales = await Sale.find(filter).sort({ createdAt: -1 });
+    const docMap = {};
+    let totalDoctorRevenue = 0;
+
+    sales.forEach((sale) => {
+      const rawName = String(sale.doctorName || '').trim();
+      if (!rawName) return;
+      const key = rawName.toLowerCase();
+      if (!docMap[key]) {
+        docMap[key] = {
+          doctorName: rawName,
+          billsCount: 0,
+          patientsSet: new Set(),
+          totalRevenue: 0,
+          totalDiscount: 0,
+          lastPrescriptionAt: sale.createdAt,
+          medicineCounts: {},
+        };
+      }
+      const entry = docMap[key];
+      const amt = Number(sale.totalAmount || 0);
+      entry.billsCount += 1;
+      entry.totalRevenue += amt;
+      entry.totalDiscount += Number(sale.discount || 0);
+      totalDoctorRevenue += amt;
+
+      const patKey = String(sale.customerPhone || sale.customerName || sale._id).trim().toLowerCase();
+      entry.patientsSet.add(patKey);
+
+      if (new Date(sale.createdAt) > new Date(entry.lastPrescriptionAt)) {
+        entry.lastPrescriptionAt = sale.createdAt;
+      }
+
+      (sale.items || []).forEach((it) => {
+        const mName = it.medicineName || 'Item';
+        entry.medicineCounts[mName] = (entry.medicineCounts[mName] || 0) + Number(it.quantity || 0);
+      });
+    });
+
+    const doctors = Object.values(docMap)
+      .map((d) => {
+        const topMedicines = Object.entries(d.medicineCounts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([name]) => name);
+        return {
+          doctorName: d.doctorName,
+          billsCount: d.billsCount,
+          uniquePatients: d.patientsSet.size,
+          totalRevenue: Number(d.totalRevenue.toFixed(2)),
+          totalDiscount: Number(d.totalDiscount.toFixed(2)),
+          avgBillValue: d.billsCount > 0 ? Number((d.totalRevenue / d.billsCount).toFixed(2)) : 0,
+          lastPrescriptionAt: d.lastPrescriptionAt,
+          topMedicines,
+        };
+      })
+      .sort((a, b) => b.totalRevenue - a.totalRevenue);
+
+    res.json({
+      summary: {
+        totalDoctors: doctors.length,
+        totalBills: sales.length,
+        totalRevenue: Number(totalDoctorRevenue.toFixed(2)),
+        topDoctorName: doctors[0]?.doctorName || '-',
+        topDoctorRevenue: doctors[0]?.totalRevenue || 0,
+      },
+      doctors,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Batch-wise stock & expiry report
+// @route   GET /api/reports/batches
+// @access  Private
+const getBatchReport = async (req, res) => {
+  try {
+    const settings = (await Settings.findOne()) || { expiryAlertDays: 30, inventoryMethod: 'FEFO' };
+    const alertDays = Number(settings.expiryAlertDays || 30);
+    const search = String(req.query.search || '').trim().toLowerCase();
+    const statusFilter = String(req.query.status || 'all').trim();
+
+    const meds = await Medicine.find({ itemType: { $ne: 'service' }, quantity: { $gt: 0 } })
+      .select('name batchNumber expiryDate quantity purchasePrice price mrp unitsPerPack packType rackLocation supplier createdAt isExpired')
+      .limit(200);
+    for (const m of meds) {
+      await ensureMedicineBatches(m);
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const alertCutoff = new Date(today);
+    alertCutoff.setDate(alertCutoff.getDate() + alertDays);
+
+    const batches = await MedicineBatch.find({ quantityPacks: { $gt: 0 } })
+      .populate('medicineId', 'name category packType unitsPerPack rackLocation')
+      .populate('supplierId', 'supplierName')
+      .sort({ expiryDate: 1, purchaseDate: 1 })
+      .limit(500)
+      .lean();
+
+    const rows = batches
+      .map((b) => {
+        const med = b.medicineId || {};
+        const exp = new Date(b.expiryDate);
+        const daysLeft = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        const batchStatus = exp < today ? 'expired' : exp <= alertCutoff ? 'expiring_soon' : 'active';
+        const upp = Math.max(1, Number(b.unitsPerPack || med.unitsPerPack || 1));
+        return {
+          _id: b._id,
+          medicineName: med.name || 'Unknown',
+          category: med.category || '',
+          batchNumber: b.batchNumber,
+          expiryDate: b.expiryDate,
+          purchaseDate: b.purchaseDate,
+          daysLeft,
+          status: batchStatus,
+          quantityPacks: Number(b.quantityPacks || 0),
+          looseUnits: Math.round(Number(b.quantityPacks || 0) * upp),
+          packType: med.packType || b.purchaseUnit || 'Strip',
+          unitsPerPack: upp,
+          rackLocation: b.rackLocation || med.rackLocation || '',
+          supplierName: b.supplierId?.supplierName || '-',
+          purchasePrice: Number(b.purchasePrice || 0),
+          stockValue: Number((Number(b.quantityPacks || 0) * Number(b.purchasePrice || 0)).toFixed(2)),
+        };
+      })
+      .filter((r) => {
+        if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+        if (search) {
+          return (
+            r.medicineName.toLowerCase().includes(search) ||
+            r.batchNumber.toLowerCase().includes(search) ||
+            r.rackLocation.toLowerCase().includes(search)
+          );
+        }
+        return true;
+      });
+
+    res.json({
+      inventoryMethod: settings.inventoryMethod || 'FEFO',
+      alertDays,
+      summary: {
+        totalBatches: rows.length,
+        expiredCount: rows.filter((r) => r.status === 'expired').length,
+        expiringSoonCount: rows.filter((r) => r.status === 'expiring_soon').length,
+        totalValue: Number(rows.reduce((s, r) => s + r.stockValue, 0).toFixed(2)),
+      },
+      batches: rows,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Date-wise batch item movement ledger
+// @route   GET /api/reports/stock-movements
+// @access  Private
+const getStockMovementsReport = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const movementType = String(req.query.movementType || '').trim();
+    const filter = {};
+    if (movementType) filter.movementType = movementType;
+    if (search) {
+      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ medicineName: regex }, { batchNumber: regex }, { referenceNumber: regex }];
+    }
+    if (req.query.startDate || req.query.endDate) {
+      filter.movementDate = {};
+      if (req.query.startDate) {
+        const s = new Date(req.query.startDate);
+        s.setHours(0, 0, 0, 0);
+        filter.movementDate.$gte = s;
+      }
+      if (req.query.endDate) {
+        const e = new Date(req.query.endDate);
+        e.setHours(23, 59, 59, 999);
+        filter.movementDate.$lte = e;
+      }
+    }
+
+    const movements = await StockMovement.find(filter)
+      .sort({ movementDate: -1, createdAt: -1 })
+      .limit(300)
+      .lean();
+
+    res.json({ movements });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getDashboardMetrics,
   getDailyRevenue,
@@ -1381,4 +1658,7 @@ module.exports = {
   getReturnsAudit,
   getLabTestReport,
   getCustomerAnalytics,
+  getDoctorAnalytics,
+  getBatchReport,
+  getStockMovementsReport,
 };

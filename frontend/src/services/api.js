@@ -84,6 +84,7 @@ export const purchaseAPI = {
     updateStatus: (id, data) => apiClient.put(`/purchases/${id}`, data),
     recordPayment: (id, data) => apiClient.post(`/purchases/${id}/payment`, data),
     delete: (id) => apiClient.delete(`/purchases/${id}`),
+    getReorderSuggestions: () => apiClient.get('/purchases/reorder-suggestions'),
 }
 
 export const supplierAPI = {
@@ -95,6 +96,8 @@ export const supplierAPI = {
     getReturns: () => apiClient.get('/suppliers/returns'),
     createReturn: (data) => apiClient.post('/suppliers/returns', data),
     settleReturn: (id) => apiClient.put(`/suppliers/returns/${id}/settle`),
+    downloadReturnPDF: (id) => apiClient.get(`/suppliers/returns/${id}/pdf`, { responseType: 'blob' }),
+    bulkImport: (data) => apiClient.post('/suppliers/bulk-import', data),
 }
 
 export const customerAPI = {
@@ -105,6 +108,7 @@ export const customerAPI = {
     create: (data) => apiClient.post('/customers', data),
     update: (id, data) => apiClient.put(`/customers/${id}`, data),
     delete: (id) => apiClient.delete(`/customers/${id}`),
+    collectPayment: (id, data) => apiClient.post(`/customers/${id}/payments`, data),
 }
 
 export const reportAPI = {
@@ -121,6 +125,31 @@ export const reportAPI = {
     getReturnsAudit: (params) => apiClient.get('/reports/returns-audit', { params }),
     getLabTests: (params) => apiClient.get('/reports/lab-tests', { params }),
     getCustomers: (params) => apiClient.get('/reports/customers', { params }),
+    getDoctors: (params) => apiClient.get('/reports/doctors', { params }),
+    getBatches: (params) => apiClient.get('/reports/batches', { params }),
+    getStockMovements: (params) => apiClient.get('/reports/stock-movements', { params }),
+}
+
+export const expenseAPI = {
+    getAll: (params) => apiClient.get('/expenses', { params }),
+    create: (data) => apiClient.post('/expenses', data),
+    delete: (id) => apiClient.delete(`/expenses/${id}`),
+}
+
+export const storefrontAPI = {
+    getCatalog: (params) => apiClient.get('/storefront/catalog', { params }),
+    getProduct: (id) => apiClient.get(`/storefront/products/${id}`),
+    placeOrder: (data) => apiClient.post('/storefront/orders', data),
+    getOrders: (params) => apiClient.get('/storefront/orders', { params }),
+    updateOrderStatus: (id, status) => apiClient.put(`/storefront/orders/${id}/status`, { status }),
+    quoteOrder: (id, items) => apiClient.put(`/storefront/orders/${id}/quote`, { items }),
+}
+
+export const shiftAPI = {
+    getCurrent: () => apiClient.get('/shifts/current'),
+    open: (data) => apiClient.post('/shifts/open', data),
+    close: (data) => apiClient.post('/shifts/close', data),
+    getAll: () => apiClient.get('/shifts'),
 }
 
 export const settingsAPI = {

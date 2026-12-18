@@ -1,0 +1,11 @@
+{
+  "appId": "com.medcare.pharmacy",
+  "appName": "MedCare Pharmacy",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http"
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

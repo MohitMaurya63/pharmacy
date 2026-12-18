@@ -1,0 +1,73 @@
+{
+  "name": "pharmacy-erp-desktop",
+  "version": "1.0.0",
+  "description": "MedCare Pharmacy ERP & POS Desktop Application",
+  "main": "main.js",
+  "author": "MedCare Pharmacy ERP",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:ui": "npm --prefix ../frontend run build",
+    "pack": "npm run build:ui && electron-builder --dir",
+    "dist": "npm run build:ui && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.medcare.pharmacy.erp",
+    "productName": "MedCare Pharmacy ERP",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!uploads/**",
+          "!tests/**",
+          "!.env",
+          "!node_modules/nodemon/**"
+        ]
+      },
+      {
+        "from": "../frontend/dist",
+        "to": "frontend/dist",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

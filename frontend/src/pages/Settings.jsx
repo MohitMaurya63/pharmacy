@@ -34,6 +34,19 @@ function Settings() {
         emailEnabled: false,
         barcodeEnabled: true,
         labTestsEnabled: false,
+        creditKhataEnabled: false,
+        wholesaleEnabled: false,
+        purchaseSchemeEnabled: false,
+        onlineStoreEnabled: false,
+        storeBannerTitle: '',
+        storeBannerSubtitle: '',
+        inventoryMethod: 'FEFO',
+        freeDeliveryThreshold: 499,
+        deliveryFee: 30,
+        storeUpiId: '',
+        storeUpiName: '',
+        storeCoupons: [],
+        deliveryZones: [],
     })
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
@@ -76,6 +89,19 @@ function Settings() {
                 emailEnabled: data.emailEnabled || false,
                 barcodeEnabled: data.barcodeEnabled !== false,
                 labTestsEnabled: Boolean(data.labTestsEnabled),
+                creditKhataEnabled: Boolean(data.creditKhataEnabled),
+                wholesaleEnabled: Boolean(data.wholesaleEnabled),
+                purchaseSchemeEnabled: Boolean(data.purchaseSchemeEnabled),
+                onlineStoreEnabled: Boolean(data.onlineStoreEnabled),
+                storeBannerTitle: data.storeBannerTitle || '',
+                storeBannerSubtitle: data.storeBannerSubtitle || '',
+                inventoryMethod: data.inventoryMethod || 'FEFO',
+                freeDeliveryThreshold: Number(data.freeDeliveryThreshold ?? 499),
+                deliveryFee: Number(data.deliveryFee ?? 30),
+                storeUpiId: data.storeUpiId || '',
+                storeUpiName: data.storeUpiName || '',
+                storeCoupons: Array.isArray(data.storeCoupons) ? data.storeCoupons : [],
+                deliveryZones: Array.isArray(data.deliveryZones) ? data.deliveryZones : [],
             })
             setLoading(false)
         } catch (err) {
@@ -504,7 +530,352 @@ function Settings() {
                                 <span className="text-xs text-slate-500">BP, Sugar, Thyroid, Blood &amp; Urine tests</span>
                             </span>
                         </label>
+                        <label className="flex items-start gap-2.5 border border-slate-200 rounded-xl p-3 cursor-pointer hover:bg-slate-50">
+                            <input
+                                type="checkbox"
+                                name="creditKhataEnabled"
+                                checked={formData.creditKhataEnabled}
+                                onChange={handleChange}
+                                className="mt-1 accent-teal-600"
+                            />
+                            <span>
+                                <span className="font-semibold text-slate-800 block">Credit / Udhaar &amp; Khata</span>
+                                <span className="text-xs text-slate-500">Credit/partial bills, due balance &amp; party ledger</span>
+                            </span>
+                        </label>
+                        <label className="flex items-start gap-2.5 border border-slate-200 rounded-xl p-3 cursor-pointer hover:bg-slate-50">
+                            <input
+                                type="checkbox"
+                                name="wholesaleEnabled"
+                                checked={formData.wholesaleEnabled}
+                                onChange={handleChange}
+                                className="mt-1 accent-teal-600"
+                            />
+                            <span>
+                                <span className="font-semibold text-slate-800 block">Wholesale / Supply (B2B)</span>
+                                <span className="text-xs text-slate-500">PTR supply rate, party GSTIN &amp; DL number</span>
+                            </span>
+                        </label>
+                        <label className="flex items-start gap-2.5 border border-slate-200 rounded-xl p-3 cursor-pointer hover:bg-slate-50">
+                            <input
+                                type="checkbox"
+                                name="purchaseSchemeEnabled"
+                                checked={formData.purchaseSchemeEnabled}
+                                onChange={handleChange}
+                                className="mt-1 accent-teal-600"
+                            />
+                            <span>
+                                <span className="font-semibold text-slate-800 block">Purchase 10+1 Free &amp; GST</span>
+                                <span className="text-xs text-slate-500">Free scheme qty &amp; purchase GST (ITC)</span>
+                            </span>
+                        </label>
+                        <label className="flex items-start gap-2.5 border border-slate-200 rounded-xl p-3 cursor-pointer hover:bg-slate-50">
+                            <input
+                                type="checkbox"
+                                name="onlineStoreEnabled"
+                                checked={formData.onlineStoreEnabled}
+                                onChange={handleChange}
+                                className="mt-1 accent-teal-600"
+                            />
+                            <span>
+                                <span className="font-semibold text-slate-800 block">Online Storefront (/shop)</span>
+                                <span className="text-xs text-slate-500">Public e-pharmacy portal &amp; online orders</span>
+                            </span>
+                        </label>
                     </div>
+                    <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                Stock Deduction / Valuation Method
+                            </label>
+                            <select
+                                name="inventoryMethod"
+                                value={formData.inventoryMethod}
+                                onChange={handleChange}
+                                className="input-field text-xs"
+                            >
+                                <option value="FEFO">FEFO (First Expiry First Out - Recommended for Pharmacy)</option>
+                                <option value="FIFO">FIFO (First In First Out - Oldest Purchase First)</option>
+                                <option value="LIFO">LIFO (Last In First Out - Latest Purchase First)</option>
+                            </select>
+                            <p className="text-[11px] text-slate-400 mt-1">
+                                Controls automatic multi-batch stock deduction during POS &amp; online sales.
+                            </p>
+                        </div>
+                    </div>
+                    {formData.onlineStoreEnabled && (
+                        <div className="mt-3 pt-3 border-t border-slate-100 space-y-3">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                        Storefront Hero Headline (Optional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="storeBannerTitle"
+                                        value={formData.storeBannerTitle}
+                                        onChange={handleChange}
+                                        placeholder="Medicines, Health Essentials & Lab Tests — Delivered Fast"
+                                        className="input-field text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                        Storefront Hero Subtitle / Offer Text (Optional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="storeBannerSubtitle"
+                                        value={formData.storeBannerSubtitle}
+                                        onChange={handleChange}
+                                        placeholder="Use code FIRST10 for 10% OFF or enjoy Free Delivery above 499"
+                                        className="input-field text-xs"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                        Free Delivery Threshold
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        name="freeDeliveryThreshold"
+                                        value={formData.freeDeliveryThreshold}
+                                        onChange={handleChange}
+                                        className="input-field text-xs font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                        Delivery Fee (Below Threshold)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        name="deliveryFee"
+                                        value={formData.deliveryFee}
+                                        onChange={handleChange}
+                                        className="input-field text-xs font-mono"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                        Store UPI ID (for Dynamic QR Payment)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="storeUpiId"
+                                        value={formData.storeUpiId}
+                                        onChange={handleChange}
+                                        placeholder="e.g. medcareplus@okicici"
+                                        className="input-field text-xs font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600 mb-1">
+                                        UPI Payee Name (Optional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="storeUpiName"
+                                        value={formData.storeUpiName}
+                                        onChange={handleChange}
+                                        placeholder="e.g. MedCare Plus Pharmacy"
+                                        className="input-field text-xs"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <label className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                        Storefront Promo Coupons (Blank = default FIRST10 &amp; HEALTH50)
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                storeCoupons: [
+                                                    ...(prev.storeCoupons || []),
+                                                    { code: 'SAVE10', type: 'percent', value: 10, maxDiscount: 100, minOrder: 199, active: true },
+                                                ],
+                                            }))
+                                        }
+                                        className="btn-secondary py-1 px-2.5 text-[11px]"
+                                    >
+                                        + Add Coupon
+                                    </button>
+                                </div>
+                                {(formData.storeCoupons || []).map((c, idx) => (
+                                    <div key={idx} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-center bg-slate-50 p-2 rounded-xl border border-slate-200">
+                                        <input
+                                            type="text"
+                                            placeholder="CODE"
+                                            value={c.code}
+                                            onChange={(e) => {
+                                                const next = [...formData.storeCoupons]
+                                                next[idx] = { ...next[idx], code: e.target.value.toUpperCase() }
+                                                setFormData((p) => ({ ...p, storeCoupons: next }))
+                                            }}
+                                            className="input-field text-xs font-mono"
+                                        />
+                                        <select
+                                            value={c.type}
+                                            onChange={(e) => {
+                                                const next = [...formData.storeCoupons]
+                                                next[idx] = { ...next[idx], type: e.target.value }
+                                                setFormData((p) => ({ ...p, storeCoupons: next }))
+                                            }}
+                                            className="input-field text-xs"
+                                        >
+                                            <option value="percent">% Off</option>
+                                            <option value="flat">Flat Off</option>
+                                        </select>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            placeholder="Value"
+                                            value={c.value}
+                                            onChange={(e) => {
+                                                const next = [...formData.storeCoupons]
+                                                next[idx] = { ...next[idx], value: Number(e.target.value) }
+                                                setFormData((p) => ({ ...p, storeCoupons: next }))
+                                            }}
+                                            className="input-field text-xs font-mono"
+                                        />
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            placeholder="Max Disc"
+                                            value={c.maxDiscount}
+                                            onChange={(e) => {
+                                                const next = [...formData.storeCoupons]
+                                                next[idx] = { ...next[idx], maxDiscount: Number(e.target.value) }
+                                                setFormData((p) => ({ ...p, storeCoupons: next }))
+                                            }}
+                                            className="input-field text-xs font-mono"
+                                        />
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            placeholder="Min Order"
+                                            value={c.minOrder}
+                                            onChange={(e) => {
+                                                const next = [...formData.storeCoupons]
+                                                next[idx] = { ...next[idx], minOrder: Number(e.target.value) }
+                                                setFormData((p) => ({ ...p, storeCoupons: next }))
+                                            }}
+                                            className="input-field text-xs font-mono"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setFormData((p) => ({
+                                                    ...p,
+                                                    storeCoupons: p.storeCoupons.filter((_, i) => i !== idx),
+                                                }))
+                                            }
+                                            className="btn-secondary py-1.5 text-[11px] text-rose-600"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="space-y-2 pt-2 border-t border-slate-100">
+                                <div className="flex items-center justify-between">
+                                    <label className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                        Delivery Zones &amp; Pincode ETA Rules (Blank = all pincodes serviceable)
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                deliveryZones: [
+                                                    ...(prev.deliveryZones || []),
+                                                    { pincode: '', areaName: '', etaText: '45 mins - 2 hrs', extraFee: 0, active: true },
+                                                ],
+                                            }))
+                                        }
+                                        className="btn-secondary py-1 px-2.5 text-[11px]"
+                                    >
+                                        + Add Pincode Zone
+                                    </button>
+                                </div>
+                                {(formData.deliveryZones || []).map((z, idx) => (
+                                    <div key={idx} className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-center bg-slate-50 p-2 rounded-xl border border-slate-200">
+                                        <input
+                                            type="text"
+                                            maxLength={6}
+                                            placeholder="Pincode (226001)"
+                                            value={z.pincode}
+                                            onChange={(e) => {
+                                                const next = [...formData.deliveryZones]
+                                                next[idx] = { ...next[idx], pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }
+                                                setFormData((p) => ({ ...p, deliveryZones: next }))
+                                            }}
+                                            className="input-field text-xs font-mono"
+                                        />
+                                        <input
+                                            type="text"
+                                            placeholder="Area (e.g. Gomti Nagar)"
+                                            value={z.areaName}
+                                            onChange={(e) => {
+                                                const next = [...formData.deliveryZones]
+                                                next[idx] = { ...next[idx], areaName: e.target.value }
+                                                setFormData((p) => ({ ...p, deliveryZones: next }))
+                                            }}
+                                            className="input-field text-xs"
+                                        />
+                                        <input
+                                            type="text"
+                                            placeholder="ETA (e.g. 45 mins)"
+                                            value={z.etaText}
+                                            onChange={(e) => {
+                                                const next = [...formData.deliveryZones]
+                                                next[idx] = { ...next[idx], etaText: e.target.value }
+                                                setFormData((p) => ({ ...p, deliveryZones: next }))
+                                            }}
+                                            className="input-field text-xs"
+                                        />
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            placeholder="Extra Fee"
+                                            value={z.extraFee}
+                                            onChange={(e) => {
+                                                const next = [...formData.deliveryZones]
+                                                next[idx] = { ...next[idx], extraFee: Number(e.target.value) }
+                                                setFormData((p) => ({ ...p, deliveryZones: next }))
+                                            }}
+                                            className="input-field text-xs font-mono"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setFormData((p) => ({
+                                                    ...p,
+                                                    deliveryZones: p.deliveryZones.filter((_, i) => i !== idx),
+                                                }))
+                                            }
+                                            className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 <div className="flex flex-wrap gap-3 pt-2">

@@ -244,6 +244,19 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
                 width: infoWidth - 24,
                 lineBreak: false,
             });
+            custY += 13;
+        }
+        if (sale.customerGstin || sale.customerDlNumber) {
+            const partyRegText = [
+                sale.customerGstin ? `GSTIN: ${sale.customerGstin}` : null,
+                sale.customerDlNumber ? `DL: ${sale.customerDlNumber}` : null,
+            ]
+                .filter(Boolean)
+                .join('  •  ');
+            doc.fillColor('#0F766E').text(partyRegText, left + 12, custY, {
+                width: infoWidth - 24,
+                lineBreak: false,
+            });
         }
         doc.restore();
 
@@ -270,9 +283,11 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
         const paymentSummaryText =
             sale.paymentMethod === 'split' && Array.isArray(sale.paymentBreakdown) && sale.paymentBreakdown.length
                 ? `SPLIT (${sale.paymentBreakdown.map((p) => `${String(p.method).toUpperCase()}: ${Number(p.amount).toFixed(2)}`).join(' + ')})`
-                : String(sale.paymentMethod || 'cash').toUpperCase();
+                : sale.paymentMethod === 'credit'
+                    ? `CREDIT / UDHAAR (Paid: ${Number(sale.amountPaid || 0).toFixed(2)} • Due: ${Number(sale.dueAmount || 0).toFixed(2)})`
+                    : String(sale.paymentMethod || 'cash').toUpperCase();
         doc.text(
-            `Mode: ${sale.paymentMethod === 'split' ? 'SPLIT' : String(sale.paymentMethod || 'cash').toUpperCase()}`,
+            `Mode: ${sale.saleMode === 'wholesale' ? 'B2B ' : ''}${sale.paymentMethod === 'split' ? 'SPLIT' : String(sale.paymentMethod || 'cash').toUpperCase()}`,
             rightCardX + 12,
             infoTop + 52,
             { width: infoWidth - 135, lineBreak: false }
@@ -333,13 +348,15 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
 
             const isService = item.itemType === 'service' || item.medicineId?.itemType === 'service';
             const qty = Number(item.quantity || 0);
-            const qtyLabel = isService
+            const freeQty = Number(item.freeQuantity || 0);
+            const baseQtyLabel = isService
                 ? String(qty)
                 : item.saleUnit === 'loose'
                     ? `${qty} Tab`
                     : Number(item.unitsPerPack || 1) > 1
                         ? `${qty} ${item.packType || 'Strip'}`
                         : String(qty);
+            const qtyLabel = freeQty > 0 ? `${baseQtyLabel}+${freeQty}F` : baseQtyLabel;
             const price = Number(item.price || 0);
             const itemTotal = Number(item.subtotal ?? qty * price);
             const batch = isService
@@ -479,6 +496,143 @@ const generateInvoicePDF = async (sale, pharmacy = {}) => {
     });
 };
 
+const generateDebitNotePDF = async (supplierReturn, settings = {}) => {
+    const logoBuffer = await loadImageBuffer(settings?.logoUrl);
+
+    return new Promise((resolve, reject) => {
+        const doc = new PDFDocument({ margin: 36, size: 'A4' });
+        const chunks = [];
+
+        doc.on('data', (chunk) => chunks.push(chunk));
+        doc.on('end', () => resolve(Buffer.concat(chunks)));
+        doc.on('error', reject);
+
+        const left = 36;
+        const pageWidth = doc.page.width - left * 2;
+        const currency = settings?.currency || 'INR';
+        const pharmacyName = settings?.pharmacyName || 'Pharmacy Store';
+        const supplier = supplierReturn.supplier || {};
+
+        let y = 36;
+        if (!drawImageBuffer(doc, logoBuffer, left, y, 40, 32)) {
+            drawFallbackLogo(doc, left, y);
+        }
+
+        doc.font('Helvetica-Bold').fontSize(15).fillColor('#0F172A').text(pharmacyName, left + 42, y, { width: 260 });
+        doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(settings?.address || '', left + 42, y + 19, { width: 260 });
+        const metaLine = [settings?.phone ? `Ph: ${settings.phone}` : '', settings?.gstin ? `GSTIN: ${settings.gstin}` : '']
+            .filter(Boolean)
+            .join(' | ');
+        if (metaLine) {
+            doc.fontSize(8).fillColor('#64748B').text(metaLine, left + 42, y + 32, { width: 260 });
+        }
+
+        doc.font('Helvetica-Bold').fontSize(14).fillColor('#BE123C').text('DEBIT NOTE', left, y, {
+            width: pageWidth,
+            align: 'right',
+        });
+        doc.font('Helvetica-Bold').fontSize(10).fillColor('#0F172A').text(supplierReturn.debitNoteNumber || 'DN-000', left, y + 18, {
+            width: pageWidth,
+            align: 'right',
+        });
+        doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(`Date: ${formatDate(supplierReturn.createdAt || new Date())}`, left, y + 32, {
+            width: pageWidth,
+            align: 'right',
+        });
+
+        y += 54;
+        drawDivider(doc, y);
+        y += 12;
+
+        // Supplier & Reason box
+        doc.save();
+        doc.roundedRect(left, y, pageWidth, 56, 6).fill('#F8FAFC');
+        doc.strokeColor('#E2E8F0').lineWidth(0.8).roundedRect(left, y, pageWidth, 56, 6).stroke();
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#64748B').text('SUPPLIER / DISTRIBUTOR', left + 10, y + 8);
+        doc.font('Helvetica-Bold').fontSize(10).fillColor('#0F172A').text(supplier.supplierName || 'Supplier', left + 10, y + 20);
+        doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(
+            [supplier.phone ? `Ph: ${supplier.phone}` : '', supplier.gstNumber ? `GSTIN: ${supplier.gstNumber}` : ''].filter(Boolean).join(' • '),
+            left + 10,
+            y + 34
+        );
+
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#64748B').text('RETURN REASON & STATUS', left + pageWidth - 200, y + 8, { width: 190, align: 'right' });
+        doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0F172A').text(
+            String(supplierReturn.reason || 'expired').replace(/_/g, ' ').toUpperCase(),
+            left + pageWidth - 200,
+            y + 21,
+            { width: 190, align: 'right' }
+        );
+        doc.font('Helvetica').fontSize(8.5).fillColor(supplierReturn.status === 'settled' ? '#059669' : '#D97706').text(
+            `Status: ${String(supplierReturn.status || 'pending').toUpperCase()}`,
+            left + pageWidth - 200,
+            y + 35,
+            { width: 190, align: 'right' }
+        );
+        doc.restore();
+
+        y += 72;
+
+        // Table Header
+        doc.save();
+        doc.rect(left, y, pageWidth, 22).fill('#0F172A');
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#FFFFFF');
+        doc.text('#', left + 8, y + 7, { width: 20 });
+        doc.text('Medicine', left + 28, y + 7, { width: 185 });
+        doc.text('Batch', left + 215, y + 7, { width: 75 });
+        doc.text('Expiry', left + 292, y + 7, { width: 65 });
+        doc.text('Qty', left + 358, y + 7, { width: 40, align: 'right' });
+        doc.text('Rate', left + 402, y + 7, { width: 55, align: 'right' });
+        doc.text('Amount', left + 460, y + 7, { width: 55, align: 'right' });
+        doc.restore();
+        y += 24;
+
+        (supplierReturn.items || []).forEach((item, idx) => {
+            if (idx % 2 === 1) {
+                doc.save();
+                doc.rect(left, y, pageWidth, 20).fill('#F8FAFC');
+                doc.restore();
+            }
+            doc.font('Helvetica').fontSize(8.5).fillColor('#0F172A');
+            doc.text(String(idx + 1), left + 8, y + 6, { width: 20 });
+            doc.text(item.medicineName || 'Medicine', left + 28, y + 6, { width: 185, ellipsis: true });
+            doc.text(item.batchNumber || '-', left + 215, y + 6, { width: 75, ellipsis: true });
+            doc.text(item.expiryDate ? formatDate(item.expiryDate) : '-', left + 292, y + 6, { width: 65 });
+            doc.text(String(item.quantity || 0), left + 358, y + 6, { width: 40, align: 'right' });
+            doc.text(Number(item.unitCost || 0).toFixed(2), left + 402, y + 6, { width: 55, align: 'right' });
+            doc.font('Helvetica-Bold').text(Number(item.subtotal || 0).toFixed(2), left + 460, y + 6, { width: 55, align: 'right' });
+            y += 20;
+        });
+
+        y += 12;
+        drawDivider(doc, y);
+        y += 12;
+
+        if (supplierReturn.notes) {
+            doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(`Notes: ${supplierReturn.notes}`, left, y, { width: 280 });
+        }
+
+        doc.font('Helvetica-Bold').fontSize(11).fillColor('#0F172A').text(
+            `Total Debit Note Value: ${formatCurrency(supplierReturn.totalAmount, currency)}`,
+            left + 260,
+            y,
+            { width: pageWidth - 260, align: 'right' }
+        );
+
+        const footerY = doc.page.height - 52;
+        drawDivider(doc, footerY - 8);
+        doc.font('Helvetica').fontSize(8).fillColor('#64748B').text(
+            `Generated by ${pharmacyName} • Authorised Signatory`,
+            left,
+            footerY,
+            { width: pageWidth, align: 'center' }
+        );
+
+        doc.end();
+    });
+};
+
 module.exports = {
     generateInvoicePDF,
+    generateDebitNotePDF,
 };

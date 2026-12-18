@@ -1,7 +1,30 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
+import { useUI } from '../../context/UIContext'
+import { storefrontAPI } from '../../services/api'
+
+const playOrderChime = () => {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext
+        if (!AudioCtx) return
+        const ctx = new AudioCtx()
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(880, ctx.currentTime)
+        osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.14)
+        gain.gain.setValueAtTime(0.08, ctx.currentTime)
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start()
+        osc.stop(ctx.currentTime + 0.36)
+    } catch {
+        // ignore audio autoplay restriction
+    }
+}
 
 const Icon = {
     dashboard: (
@@ -58,6 +81,11 @@ const Icon = {
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m4 14V9m4 10v-6m4 6V7m4 12V11" />
         </svg>
     ),
+    expenses: (
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v18m5-14H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H7" />
+        </svg>
+    ),
     users: (
         <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9">
             <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-4-4h-1m-4 6H2v-2a4 4 0 014-4h7a4 4 0 014 4v2zm-6-10a4 4 0 11-8 0 4 4 0 018 0zm8 1a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -82,6 +110,7 @@ const MENU_GROUPS = [
             { path: '/', label: 'Dashboard', icon: Icon.dashboard, roles: ['admin', 'staff'] },
             { path: '/pos', label: 'POS Billing', icon: Icon.pos, roles: ['admin', 'staff'] },
             { path: '/sales', label: 'Sales & Invoices', icon: Icon.sales, roles: ['admin', 'staff'] },
+            { path: '/online-orders', label: 'Online Orders', icon: Icon.sales, roles: ['admin', 'staff'], requiresOnlineStoreEnabled: true },
             { path: '/lab-tests', label: 'Lab & Checkups', icon: Icon.lab, roles: ['admin', 'staff'], requiresLabEnabled: true },
         ],
     },
@@ -92,12 +121,15 @@ const MENU_GROUPS = [
             { path: '/categories', label: 'Categories', icon: Icon.categories, roles: ['admin', 'staff'] },
             { path: '/purchases', label: 'Purchases', icon: Icon.purchases, roles: ['admin'] },
             { path: '/suppliers', label: 'Suppliers', icon: Icon.suppliers, roles: ['admin'] },
+            { path: '/reports?tab=batches', label: 'Batch & Expiry', icon: Icon.lab, roles: ['admin', 'staff'] },
+            { path: '/reports?tab=movements', label: 'Stock Ledger', icon: Icon.reports, roles: ['admin', 'staff'] },
         ],
     },
     {
         title: 'Management',
         items: [
             { path: '/customers', label: 'Customers', icon: Icon.customers, roles: ['admin', 'staff'] },
+            { path: '/reports?tab=expenses', label: 'Expenses', icon: Icon.expenses, roles: ['admin'] },
             { path: '/reports', label: 'Reports', icon: Icon.reports, roles: ['admin', 'staff'] },
             { path: '/users', label: 'Staff & Profile', icon: Icon.users, roles: ['admin', 'staff'] },
             { path: '/settings', label: 'Settings', icon: Icon.settings, roles: ['admin'] },
@@ -108,8 +140,41 @@ const MENU_GROUPS = [
 export default function Sidebar({ collapsed, mobileOpen, onClose, onToggleCollapse }) {
     const { user, logout } = useAuth()
     const { settings } = useSettings()
+    const { toast } = useUI()
     const location = useLocation()
     const navigate = useNavigate()
+    const [pendingOnlineCount, setPendingOnlineCount] = useState(0)
+    const prevCountRef = useRef(null)
+
+    useEffect(() => {
+        if (!user || !settings?.onlineStoreEnabled) {
+            setPendingOnlineCount(0)
+            prevCountRef.current = null
+            return undefined
+        }
+        let cancelled = false
+        const fetchPending = async () => {
+            try {
+                const { data } = await storefrontAPI.getOrders({ status: 'pending' })
+                const count = Number(data?.summary?.pending ?? data?.data?.length ?? 0)
+                if (cancelled) return
+                if (prevCountRef.current !== null && count > prevCountRef.current) {
+                    playOrderChime()
+                    toast.info(`New online order received! (${count} pending)`)
+                }
+                prevCountRef.current = count
+                setPendingOnlineCount(count)
+            } catch {
+                // ignore background poll error
+            }
+        }
+        fetchPending()
+        const timer = setInterval(fetchPending, 20000)
+        return () => {
+            cancelled = true
+            clearInterval(timer)
+        }
+    }, [user, settings?.onlineStoreEnabled])
 
     const handleLogout = () => {
         onClose?.()
@@ -117,17 +182,32 @@ export default function Sidebar({ collapsed, mobileOpen, onClose, onToggleCollap
         navigate('/login')
     }
 
-    const isActive = (path) =>
-        location.pathname === path
+    const isActive = (path) => {
+        const isExpensesRoute = location.pathname === '/reports' && location.search.includes('tab=expenses')
+        const isBatchesRoute = location.pathname === '/reports' && location.search.includes('tab=batches')
+        const isMovementsRoute = location.pathname === '/reports' && location.search.includes('tab=movements')
+        const matched =
+            path === '/reports?tab=expenses'
+                ? isExpensesRoute
+                : path === '/reports?tab=batches'
+                    ? isBatchesRoute
+                    : path === '/reports?tab=movements'
+                        ? isMovementsRoute
+                        : path === '/reports'
+                            ? location.pathname === '/reports' && !isExpensesRoute && !isBatchesRoute && !isMovementsRoute
+                            : location.pathname === path
+        return matched
             ? 'bg-teal-50 text-teal-800 font-semibold ring-1 ring-teal-200/80'
             : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
+    }
 
     const visibleGroups = MENU_GROUPS.map((group) => ({
         ...group,
         items: group.items.filter(
             (item) =>
                 item.roles.includes(user?.role) &&
-                (!item.requiresLabEnabled || Boolean(settings?.labTestsEnabled))
+                (!item.requiresLabEnabled || Boolean(settings?.labTestsEnabled)) &&
+                (!item.requiresOnlineStoreEnabled || Boolean(settings?.onlineStoreEnabled))
         ),
     })).filter((group) => group.items.length > 0)
 
@@ -201,7 +281,16 @@ export default function Sidebar({ collapsed, mobileOpen, onClose, onToggleCollap
                                     onClick={onClose}
                                 >
                                     {item.icon}
-                                    {!collapsed && <span className="truncate">{item.label}</span>}
+                                    {!collapsed && (
+                                        <span className="flex-1 flex items-center justify-between gap-1.5 min-w-0">
+                                            <span className="truncate">{item.label}</span>
+                                            {item.path === '/online-orders' && pendingOnlineCount > 0 && (
+                                                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono leading-none animate-pulse">
+                                                    {pendingOnlineCount}
+                                                </span>
+                                            )}
+                                        </span>
+                                    )}
                                 </Link>
                             ))}
                         </div>

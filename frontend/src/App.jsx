@@ -22,11 +22,13 @@ const Customers = lazy(() => import('./pages/Customers'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Users = lazy(() => import('./pages/Users'))
 const Settings = lazy(() => import('./pages/Settings'))
+const OnlineOrders = lazy(() => import('./pages/OnlineOrders'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 // Components
 import Navbar from './components/common/Navbar'
 import Sidebar from './components/common/Sidebar'
+import CommandPalette from './components/common/CommandPalette'
 import { AppBootSkeleton, PageSkeleton } from './components/common/Skeleton'
 
 function ProtectedRoute({ children }) {
@@ -51,6 +53,7 @@ function Layout({ children }) {
     return (
         <div className="flex flex-col min-h-screen">
             <Navbar onToggleSidebar={() => setSidebarOpen(true)} />
+            <CommandPalette />
             <div className="flex flex-1 min-w-0">
                 <Sidebar
                     collapsed={sidebarCollapsed}
@@ -113,6 +116,16 @@ function AppContent() {
                     <ProtectedRoute>
                         <Layout>
                             <LabTests />
+                        </Layout>
+                    </ProtectedRoute>
+                }
+            />
+            <Route
+                path="/online-orders"
+                element={
+                    <ProtectedRoute>
+                        <Layout>
+                            <OnlineOrders />
                         </Layout>
                     </ProtectedRoute>
                 }

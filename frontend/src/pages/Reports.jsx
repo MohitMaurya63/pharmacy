@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { reportAPI } from '../services/api'
+import { reportAPI, expenseAPI } from '../services/api'
 import { formatCurrency } from '../utils/format'
 import { exportToCSV } from '../utils/csvExport'
 import { printScheduleRegister } from '../utils/scheduleRegisterPrint'
@@ -25,6 +25,9 @@ import Pagination from '../components/common/Pagination'
 import { TableSkeleton } from '../components/common/Skeleton'
 import LabTestsTab from '../components/reports/LabTestsTab'
 import CustomersReportTab from '../components/reports/CustomersReportTab'
+import ExpensesTab from '../components/reports/ExpensesTab'
+import DoctorsTab from '../components/reports/DoctorsTab'
+import BatchLedgerTab from '../components/reports/BatchLedgerTab'
 
 const VALID_TABS = [
     'dashboard',
@@ -33,13 +36,17 @@ const VALID_TABS = [
     'medicines',
     'inventory',
     'profit',
+    'expenses',
     'suppliers',
     'customers',
+    'doctors',
     'gst',
     'schedule',
     'staff',
     'returns',
     'lab',
+    'batches',
+    'movements',
 ]
 
 export default function Reports() {
@@ -49,11 +56,11 @@ export default function Reports() {
     const { settings } = useSettings()
     const labTestsEnabled = Boolean(settings?.labTestsEnabled)
     const allowedTabs = VALID_TABS.filter((t) => {
-        if (t === 'profit' && !isAdmin) return false
+        if ((t === 'profit' || t === 'expenses') && !isAdmin) return false
         if (t === 'lab' && !labTestsEnabled) return false
         return true
     })
-    const { toast } = useUI()
+    const { toast, confirm } = useUI()
     const [searchParams, setSearchParams] = useSearchParams()
     const urlTab = searchParams.get('tab')
     const [activeTab, setActiveTabState] = useState(
@@ -86,6 +93,8 @@ export default function Reports() {
     const [returnsData, setReturnsData] = useState(null)
     const [labData, setLabData] = useState(null)
     const [customersReportData, setCustomersReportData] = useState(null)
+    const [expensesData, setExpensesData] = useState(null)
+    const [doctorsData, setDoctorsData] = useState(null)
     const [scheduleFilter, setScheduleFilter] = useState('h1x')
     const [scheduleSearch, setScheduleSearch] = useState('')
     const [loading, setLoading] = useState(false)
@@ -215,6 +224,18 @@ export default function Reports() {
                 if (endDate) params.endDate = endDate
                 const response = await reportAPI.getCustomers(params)
                 setCustomersReportData(response.data)
+            } else if (activeTab === 'expenses' && isAdmin) {
+                const params = {}
+                if (startDate) params.startDate = startDate
+                if (endDate) params.endDate = endDate
+                const response = await expenseAPI.getAll(params)
+                setExpensesData(response.data)
+            } else if (activeTab === 'doctors') {
+                const params = {}
+                if (startDate) params.startDate = startDate
+                if (endDate) params.endDate = endDate
+                const response = await reportAPI.getDoctors(params)
+                setDoctorsData(response.data)
             }
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load report')
@@ -234,9 +255,12 @@ export default function Reports() {
         { id: 'monthly', label: 'Monthly Revenue' },
         { id: 'medicines', label: 'Top Medicines' },
         { id: 'inventory', label: 'Inventory & Expiry' },
-        ...(isAdmin ? [{ id: 'profit', label: 'Profit Analytics' }] : []),
+        ...(isAdmin ? [{ id: 'profit', label: 'Profit Analytics' }, { id: 'expenses', label: 'Expenses' }] : []),
         { id: 'suppliers', label: 'Suppliers' },
         { id: 'customers', label: 'Customers' },
+        { id: 'doctors', label: 'Doctors' },
+        { id: 'batches', label: 'Batch & Expiry' },
+        { id: 'movements', label: 'Item Movement' },
         { id: 'gst', label: 'GST Report' },
         { id: 'schedule', label: 'Schedule H1' },
         { id: 'staff', label: 'Staff & Shift' },
@@ -1913,6 +1937,14 @@ export default function Reports() {
                                         <strong className={`font-mono ${grossProfit >= 0 ? 'text-teal-700' : 'text-rose-600'}`}>
                                             {formatCurrency(grossProfit)}
                                         </strong>
+                                        {' • '}Shop Expenses:{' '}
+                                        <strong className="font-mono text-rose-600">
+                                            {formatCurrency(profitData.totalExpenses || 0)}
+                                        </strong>
+                                        {' • '}True Net:{' '}
+                                        <strong className={`font-mono ${(profitData.trueNetProfit ?? itemProfit) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                            {formatCurrency(profitData.trueNetProfit ?? (itemProfit - (profitData.totalExpenses || 0)))}
+                                        </strong>
                                     </p>
                                 </div>
 
@@ -2766,6 +2798,86 @@ export default function Reports() {
                                     </button>
                                     <button
                                         type="button"
+                                        onClick={() => {
+                                            const hsnRows = gstData.hsnSummary || []
+                                            exportCSV(
+                                                `hsn-summary-${new Date().toISOString().split('T')[0]}.csv`,
+                                                ['HSN Code', 'GST Rate %', 'Units', 'Taxable Value', 'CGST', 'SGST', 'Total GST', 'Gross Value'],
+                                                hsnRows.map((h) => [
+                                                    h.hsnCode,
+                                                    `${h.rate}%`,
+                                                    h.units,
+                                                    h.taxableValue.toFixed(2),
+                                                    h.cgst.toFixed(2),
+                                                    h.sgst.toFixed(2),
+                                                    h.totalGst.toFixed(2),
+                                                    h.grossValue.toFixed(2),
+                                                ])
+                                            )
+                                        }}
+                                        className="btn-secondary text-xs"
+                                    >
+                                        HSN CSV
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const payload = {
+                                                gstin: settings?.gstNumber || '',
+                                                legal_name: settings?.pharmacyName || '',
+                                                period: { startDate: startDate || 'ALL', endDate: endDate || 'ALL' },
+                                                gstr1: {
+                                                    b2b: invoices
+                                                        .filter((inv) => inv.customerGstin)
+                                                        .map((inv) => ({
+                                                            ctin: inv.customerGstin,
+                                                            inum: inv.billNumber,
+                                                            idt: inv.date,
+                                                            val: inv.totalAmount,
+                                                            txval: inv.taxableValue,
+                                                            camt: inv.cgst,
+                                                            samt: inv.sgst,
+                                                        })),
+                                                    b2cs: slabs.map((s) => ({
+                                                        rt: s.rate,
+                                                        txval: Number(s.taxableValue.toFixed(2)),
+                                                        camt: Number(s.cgst.toFixed(2)),
+                                                        samt: Number(s.sgst.toFixed(2)),
+                                                    })),
+                                                    hsn: {
+                                                        data: (gstData.hsnSummary || []).map((h) => ({
+                                                            hsn_sc: h.hsnCode,
+                                                            qty: h.units,
+                                                            rt: h.rate,
+                                                            txval: Number(h.taxableValue.toFixed(2)),
+                                                            camt: Number(h.cgst.toFixed(2)),
+                                                            samt: Number(h.sgst.toFixed(2)),
+                                                            val: Number(h.grossValue.toFixed(2)),
+                                                        })),
+                                                    },
+                                                },
+                                                gstr3b_summary: {
+                                                    outward_taxable: Number((totals.totalTaxableValue || 0).toFixed(2)),
+                                                    outward_gst: Number((totals.totalGST || 0).toFixed(2)),
+                                                    inward_itc_claimed: Number((totals.purchaseGstItc || 0).toFixed(2)),
+                                                    net_gst_payable: Number((totals.netGstPayable ?? totals.totalGST ?? 0).toFixed(2)),
+                                                },
+                                            }
+                                            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+                                            const url = URL.createObjectURL(blob)
+                                            const a = document.createElement('a')
+                                            a.href = url
+                                            a.download = `gstr1-3b-${new Date().toISOString().split('T')[0]}.json`
+                                            a.click()
+                                            URL.revokeObjectURL(url)
+                                            toast.success('Exported GSTR-1 / 3B JSON for CA')
+                                        }}
+                                        className="btn-secondary text-xs"
+                                    >
+                                        GSTR-1/3B JSON
+                                    </button>
+                                    <button
+                                        type="button"
                                         onClick={() =>
                                             exportCSV(
                                                 `gst-invoices-${new Date().toISOString().split('T')[0]}.csv`,
@@ -2862,7 +2974,11 @@ export default function Reports() {
                                 tone="teal"
                                 label="Total GST Collected"
                                 value={formatCurrency(totals.totalGST)}
-                                sub={`Gross: ${formatCurrency(totals.totalInvoiceValue)}`}
+                                sub={
+                                    settings?.purchaseSchemeEnabled || Number(totals.purchaseGstItc || 0) > 0
+                                        ? `ITC: ${formatCurrency(totals.purchaseGstItc || 0)} • Net: ${formatCurrency(totals.netGstPayable ?? totals.totalGST)}`
+                                        : `Gross: ${formatCurrency(totals.totalInvoiceValue)}`
+                                }
                                 badge={<span className="badge badge-info font-mono text-[10px]">{effectiveRate}% avg</span>}
                                 icon={
                                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -2965,6 +3081,49 @@ export default function Reports() {
                                 </div>
                             </div>
                         </div>
+
+                        {/* Row 2.5: HSN-wise Summary for GSTR-1 */}
+                        {Array.isArray(gstData.hsnSummary) && gstData.hsnSummary.length > 0 && (
+                            <div className="surface-card p-2.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <h3 className="section-title text-sm text-slate-900">HSN-wise Summary (GSTR-1 Table 12)</h3>
+                                        <p className="text-[11px] text-slate-500">Grouped by HSN Code &amp; Tax Rate</p>
+                                    </div>
+                                    <span className="pill font-mono text-[10px]">{gstData.hsnSummary.length} HSN rows</span>
+                                </div>
+                                <div className="overflow-x-auto max-h-56 overflow-y-auto">
+                                    <table className="w-full text-xs">
+                                        <thead className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                                            <tr>
+                                                <th className="text-left py-2 px-2">HSN Code</th>
+                                                <th className="text-center py-2 px-2">Rate</th>
+                                                <th className="text-right py-2 px-2">Qty</th>
+                                                <th className="text-right py-2 px-2">Taxable</th>
+                                                <th className="text-right py-2 px-2">CGST</th>
+                                                <th className="text-right py-2 px-2">SGST</th>
+                                                <th className="text-right py-2 px-2">Total GST</th>
+                                                <th className="text-right py-2 px-2">Gross</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {gstData.hsnSummary.map((h, idx) => (
+                                                <tr key={`${h.hsnCode}-${h.rate}-${idx}`} className="table-row border-b border-slate-100 last:border-b-0">
+                                                    <td className="py-1.5 px-2 font-mono font-semibold text-slate-800">{h.hsnCode}</td>
+                                                    <td className="py-1.5 px-2 text-center font-mono">{h.rate}%</td>
+                                                    <td className="py-1.5 px-2 text-right font-mono">{h.units}</td>
+                                                    <td className="py-1.5 px-2 text-right font-mono">{formatCurrency(h.taxableValue)}</td>
+                                                    <td className="py-1.5 px-2 text-right font-mono text-sky-700">{formatCurrency(h.cgst)}</td>
+                                                    <td className="py-1.5 px-2 text-right font-mono text-sky-700">{formatCurrency(h.sgst)}</td>
+                                                    <td className="py-1.5 px-2 text-right font-mono font-bold text-teal-700">{formatCurrency(h.totalGst)}</td>
+                                                    <td className="py-1.5 px-2 text-right font-mono font-semibold text-slate-900">{formatCurrency(h.grossValue)}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Row 3: Searchable GST Invoice Register */}
                         <div className="surface-card p-2.5 space-y-2">
@@ -3430,6 +3589,42 @@ export default function Reports() {
                     }}
                     toast={toast}
                 />
+            )}
+
+            {!loading && activeTab === 'expenses' && isAdmin && expensesData && (
+                <ExpensesTab
+                    data={expensesData}
+                    startDate={startDate}
+                    endDate={endDate}
+                    onStartDateChange={setStartDate}
+                    onEndDateChange={setEndDate}
+                    onPresetApply={(s, e) => {
+                        setStartDate(s)
+                        setEndDate(e)
+                    }}
+                    onRefresh={loadReportData}
+                    toast={toast}
+                    confirm={confirm}
+                />
+            )}
+
+            {!loading && activeTab === 'doctors' && doctorsData && (
+                <DoctorsTab
+                    data={doctorsData}
+                    startDate={startDate}
+                    endDate={endDate}
+                    onStartDateChange={setStartDate}
+                    onEndDateChange={setEndDate}
+                    onPresetApply={(s, e) => {
+                        setStartDate(s)
+                        setEndDate(e)
+                    }}
+                    toast={toast}
+                />
+            )}
+
+            {!loading && (activeTab === 'batches' || activeTab === 'movements') && (
+                <BatchLedgerTab mode={activeTab} currency={settings?.currency || 'INR'} />
             )}
         </div>
     )

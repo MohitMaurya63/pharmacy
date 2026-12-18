@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { customerAPI } from '../services/api'
 import { formatCurrency } from '../utils/format'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import { PageSkeleton } from '../components/common/Skeleton'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { useUI } from '../context/UIContext'
-import { shareRefillReminderOnWhatsApp } from '../utils/whatsappShare'
+import { shareRefillReminderOnWhatsApp, shareUdhaarReminderOnWhatsApp } from '../utils/whatsappShare'
 
 export default function Customers() {
     const navigate = useNavigate()
+    const [searchParams] = useSearchParams()
+    const urlSearch = searchParams.get('search') || ''
     const { user } = useAuth()
     const { settings } = useSettings()
     const isAdmin = user?.role === 'admin'
@@ -31,9 +34,18 @@ export default function Customers() {
     const [selectedCustomer, setSelectedCustomer] = useState(null)
     const [customerHistory, setCustomerHistory] = useState(null)
     const [loadingHistory, setLoadingHistory] = useState(false)
-    const [searchTerm, setSearchTerm] = useState('')
+    const [searchTerm, setSearchTerm] = useState(urlSearch)
+
+    useEffect(() => {
+        if (urlSearch !== searchTerm) {
+            setSearchTerm(urlSearch)
+            setPage(1)
+        }
+    }, [urlSearch])
     const [contactFilter, setContactFilter] = useState('')
     const [segmentFilter, setSegmentFilter] = useState('')
+    const [customerTypeFilter, setCustomerTypeFilter] = useState('')
+    const [paymentModal, setPaymentModal] = useState(null)
     const [sortBy, setSortBy] = useState('newest')
     const [page, setPage] = useState(1)
     const [limit, setLimit] = useState(10)
@@ -52,6 +64,10 @@ export default function Customers() {
         address: '',
         chronicConditions: '',
         refillIntervalDays: 30,
+        customerType: 'retail',
+        gstin: '',
+        drugLicenseNumber: '',
+        creditLimit: '',
     })
 
     const fetchRefillReminders = async () => {
@@ -79,7 +95,7 @@ export default function Customers() {
         }, 300)
 
         return () => clearTimeout(handler)
-    }, [searchTerm, contactFilter, segmentFilter, sortBy, page, limit])
+    }, [searchTerm, contactFilter, segmentFilter, customerTypeFilter, sortBy, page, limit])
 
     const fetchCustomers = async (search) => {
         try {
@@ -88,6 +104,7 @@ export default function Customers() {
             if (search) params.search = search
             if (contactFilter) params.contact = contactFilter
             if (segmentFilter) params.segment = segmentFilter
+            if (customerTypeFilter) params.customerType = customerTypeFilter
             const response = await customerAPI.getAll(params)
             setCustomers(response.data?.data || [])
             setPagination(response.data?.pagination || { total: 0, totalPages: 1 })
@@ -146,6 +163,10 @@ export default function Customers() {
             address: customer.address || '',
             chronicConditions: customer.chronicConditions || '',
             refillIntervalDays: customer.refillIntervalDays || 30,
+            customerType: customer.customerType || 'retail',
+            gstin: customer.gstin || '',
+            drugLicenseNumber: customer.drugLicenseNumber || '',
+            creditLimit: customer.creditLimit !== undefined && customer.creditLimit > 0 ? String(customer.creditLimit) : '',
         })
         setShowForm(true)
     }
@@ -241,13 +262,18 @@ export default function Customers() {
                                 address: '',
                                 chronicConditions: '',
                                 refillIntervalDays: 30,
+                                customerType: 'retail',
+                                gstin: '',
+                                drugLicenseNumber: '',
+                                creditLimit: '',
                             })
                             setModalError('')
                             setShowForm(true)
                         }}
-                        className="btn-primary shrink-0"
+                        className="btn-primary shrink-0 inline-flex items-center gap-1.5"
                     >
-                        + Add Customer
+                        {ActionIcons.plus}
+                        <span>Add Customer</span>
                     </button>
                 </div>
             </div>
@@ -303,15 +329,28 @@ export default function Customers() {
                                 },
                             },
                             {
-                                label: 'CRM Revenue',
-                                value: formatCurrency(summary.totalCustomerRevenue),
-                                sub: 'From linked customer bills',
-                                tone: 'slate',
+                                label: settings?.creditKhataEnabled ? 'Udhaar / Credit Due' : 'CRM Revenue',
+                                value: settings?.creditKhataEnabled
+                                    ? formatCurrency(summary.totalOutstandingCredit || 0)
+                                    : formatCurrency(summary.totalCustomerRevenue),
+                                sub: settings?.creditKhataEnabled
+                                    ? `${summary.dueCustomersCount || 0} parties with pending due`
+                                    : 'From linked customer bills',
+                                tone: settings?.creditKhataEnabled ? 'rose' : 'slate',
                                 icon: StatsIcons.currency,
-                                active: segmentFilter === 'withOrders',
-                                actionLabel: segmentFilter === 'withOrders' ? 'Active' : 'With Orders',
+                                active: settings?.creditKhataEnabled
+                                    ? segmentFilter === 'withDue'
+                                    : segmentFilter === 'withOrders',
+                                actionLabel: settings?.creditKhataEnabled
+                                    ? segmentFilter === 'withDue'
+                                        ? 'Active'
+                                        : 'With Due'
+                                    : segmentFilter === 'withOrders'
+                                        ? 'Active'
+                                        : 'With Orders',
                                 onClick: () => {
-                                    setSegmentFilter((prev) => (prev === 'withOrders' ? '' : 'withOrders'))
+                                    const targetSeg = settings?.creditKhataEnabled ? 'withDue' : 'withOrders'
+                                    setSegmentFilter((prev) => (prev === targetSeg ? '' : targetSeg))
                                     setPage(1)
                                 },
                             },
@@ -400,6 +439,59 @@ export default function Customers() {
                                         className="input-field font-mono"
                                     />
                                 </div>
+                                {settings?.wholesaleEnabled && (
+                                    <>
+                                        <div>
+                                            <label className="field-label mb-1">Party Type</label>
+                                            <select
+                                                name="customerType"
+                                                value={formData.customerType}
+                                                onChange={handleChange}
+                                                className="input-field"
+                                            >
+                                                <option value="retail">Retail Patient</option>
+                                                <option value="wholesale">Wholesale / Supply Party</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="field-label mb-1">Party GSTIN</label>
+                                            <input
+                                                type="text"
+                                                name="gstin"
+                                                placeholder="27AABCU9603R1ZM"
+                                                value={formData.gstin}
+                                                onChange={handleChange}
+                                                className="input-field font-mono uppercase"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-2">
+                                            <label className="field-label mb-1">Drug License (DL) Number</label>
+                                            <input
+                                                type="text"
+                                                name="drugLicenseNumber"
+                                                placeholder="MH-MZ1-123456"
+                                                value={formData.drugLicenseNumber}
+                                                onChange={handleChange}
+                                                className="input-field font-mono uppercase"
+                                            />
+                                        </div>
+                                    </>
+                                )}
+                                {settings?.creditKhataEnabled && (
+                                    <div>
+                                        <label className="field-label mb-1">Credit Limit (0 = Unlimited)</label>
+                                        <input
+                                            type="number"
+                                            name="creditLimit"
+                                            min="0"
+                                            step="1"
+                                            placeholder="0"
+                                            value={formData.creditLimit}
+                                            onChange={handleChange}
+                                            className="input-field font-mono"
+                                        />
+                                    </div>
+                                )}
                             </div>
                             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                                 <button type="button" onClick={closeForm} className="btn-secondary">
@@ -437,6 +529,20 @@ export default function Customers() {
                                 <option value="email">Has Email</option>
                                 <option value="none">No Contact Info</option>
                             </select>
+                            {settings?.wholesaleEnabled && (
+                                <select
+                                    value={customerTypeFilter}
+                                    onChange={(e) => {
+                                        setCustomerTypeFilter(e.target.value)
+                                        setPage(1)
+                                    }}
+                                    className="input-field w-full sm:w-40 shrink-0"
+                                >
+                                    <option value="">All Types</option>
+                                    <option value="retail">Retail</option>
+                                    <option value="wholesale">Wholesale Party</option>
+                                </select>
+                            )}
                             <select
                                 value={sortBy}
                                 onChange={(e) => {
@@ -448,14 +554,16 @@ export default function Customers() {
                                 <option value="newest">Newest First</option>
                                 <option value="oldest">Oldest First</option>
                                 <option value="name">Name A–Z</option>
+                                {settings?.creditKhataEnabled && <option value="due">Highest Due</option>}
                             </select>
-                            {(searchTerm || contactFilter || segmentFilter || sortBy !== 'newest') && (
+                            {(searchTerm || contactFilter || segmentFilter || customerTypeFilter || sortBy !== 'newest') && (
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setSearchTerm('')
                                         setContactFilter('')
                                         setSegmentFilter('')
+                                        setCustomerTypeFilter('')
                                         setSortBy('newest')
                                         setPage(1)
                                     }}
@@ -468,45 +576,110 @@ export default function Customers() {
 
                         <div className="hidden lg:block overflow-x-auto">
                             <table className="w-full">
-                                <thead>
+                                <thead className="table-head-sticky">
                                     <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                         <th className="text-left py-2.5 px-3">Name</th>
                                         <th className="text-left py-2.5 px-3">Email</th>
                                         <th className="text-left py-2.5 px-3">Phone</th>
                                         <th className="text-left py-2.5 px-3">Address</th>
+                                        {settings?.creditKhataEnabled && (
+                                            <th className="text-right py-2.5 px-3">Udhaar Due</th>
+                                        )}
                                         <th className="text-center py-2.5 px-3">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {customers.map((customer) => (
                                         <tr key={customer._id} className="table-row border-b border-slate-100 last:border-b-0">
-                                            <td className="py-2.5 px-3 text-sm font-semibold text-slate-800">{customer.name}</td>
+                                            <td className="py-2.5 px-3 text-sm font-semibold text-slate-800">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span>{customer.name}</span>
+                                                    {settings?.wholesaleEnabled && customer.customerType === 'wholesale' && (
+                                                        <span className="pill bg-indigo-50 text-indigo-700 text-[10px]">
+                                                            Supply
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {settings?.wholesaleEnabled && customer.gstin && (
+                                                    <span className="block text-[10px] font-mono text-slate-400">
+                                                        GSTIN: {customer.gstin}
+                                                    </span>
+                                                )}
+                                            </td>
                                             <td className="py-2.5 px-3 text-sm text-slate-600">{customer.email || '-'}</td>
                                             <td className="py-2.5 px-3 font-mono text-sm whitespace-nowrap">{customer.phone || '-'}</td>
                                             <td className="py-2.5 px-3 text-sm text-slate-600">{customer.address || '-'}</td>
+                                            {settings?.creditKhataEnabled && (
+                                                <td className="py-2.5 px-3 text-right font-mono text-sm whitespace-nowrap">
+                                                    {Number(customer.creditBalance || 0) > 0 ? (
+                                                        <span className="badge badge-danger">
+                                                            {formatCurrency(customer.creditBalance)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-xs text-slate-400">Settled</span>
+                                                    )}
+                                                </td>
+                                            )}
                                             <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                                <div className="inline-flex items-center gap-3">
+                                                <div className="inline-flex items-center gap-1.5">
+                                                    {settings?.creditKhataEnabled && Number(customer.creditBalance || 0) > 0 && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => shareUdhaarReminderOnWhatsApp(customer, settings)}
+                                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100"
+                                                                title="Send polite Udhaar payment reminder on WhatsApp"
+                                                                aria-label="Send Udhaar reminder on WhatsApp"
+                                                            >
+                                                                {ActionIcons.whatsapp}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setPaymentModal({
+                                                                        customer,
+                                                                        amount: String(Number(customer.creditBalance || 0).toFixed(2)),
+                                                                        method: 'cash',
+                                                                        reference: '',
+                                                                        note: '',
+                                                                        saving: false,
+                                                                    })
+                                                                }
+                                                                title="Collect Udhaar Payment"
+                                                                aria-label="Collect Udhaar Payment"
+                                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100"
+                                                            >
+                                                                {ActionIcons.pay}
+                                                            </button>
+                                                        </>
+                                                    )}
                                                     <button
                                                         type="button"
                                                         onClick={() => handleViewCustomer(customer)}
-                                                        className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                        title="View Customer"
+                                                        aria-label="View Customer"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                     >
-                                                        View
+                                                        {ActionIcons.eye}
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleEditCustomer(customer)}
-                                                        className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                        title="Edit Customer"
+                                                        aria-label="Edit Customer"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                     >
-                                                        Edit
+                                                        {ActionIcons.edit}
                                                     </button>
                                                     {isAdmin && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleDeleteCustomer(customer)}
-                                                            className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                            title="Delete Customer"
+                                                            aria-label="Delete Customer"
+                                                            className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100"
                                                         >
-                                                            Delete
+                                                            {ActionIcons.trash}
                                                         </button>
                                                     )}
                                                 </div>
@@ -533,28 +706,31 @@ export default function Customers() {
                                     <div className="text-xs text-slate-600">
                                         Address: {customer.address || '-'}
                                     </div>
-                                    <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100 text-xs">
+                                    <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100 text-xs">
                                         <button
                                             type="button"
                                             onClick={() => handleViewCustomer(customer)}
-                                            className="text-slate-600 hover:text-slate-900 font-semibold"
+                                            title="View Customer"
+                                            className="p-1.5 rounded-md border border-slate-200 text-slate-700"
                                         >
-                                            View
+                                            {ActionIcons.eye}
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => handleEditCustomer(customer)}
-                                            className="text-teal-700 hover:text-teal-900 font-semibold"
+                                            title="Edit Customer"
+                                            className="p-1.5 rounded-md border border-teal-200 text-teal-700"
                                         >
-                                            Edit
+                                            {ActionIcons.edit}
                                         </button>
                                         {isAdmin && (
                                             <button
                                                 type="button"
                                                 onClick={() => handleDeleteCustomer(customer)}
-                                                className="text-rose-600 hover:text-rose-800 font-semibold"
+                                                title="Delete Customer"
+                                                className="p-1.5 rounded-md border border-rose-200 text-rose-600"
                                             >
-                                                Delete
+                                                {ActionIcons.trash}
                                             </button>
                                         )}
                                     </div>
@@ -943,6 +1119,72 @@ export default function Customers() {
                             )}
                         </div>
 
+                        {settings?.creditKhataEnabled && (
+                            <div className="border border-slate-200 rounded-xl p-3 space-y-2 bg-slate-50/40">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <p className="field-label">Udhaar / Khata Ledger</p>
+                                        <p className="text-sm font-bold font-mono text-rose-700 mt-0.5">
+                                            Balance Due: {formatCurrency(selectedCustomer.creditBalance || 0)}
+                                        </p>
+                                    </div>
+                                    {Number(selectedCustomer.creditBalance || 0) > 0 && (
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => shareUdhaarReminderOnWhatsApp(selectedCustomer, settings)}
+                                                className="btn-success text-xs"
+                                            >
+                                                WhatsApp Due
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setPaymentModal({
+                                                        customer: selectedCustomer,
+                                                        amount: String(Number(selectedCustomer.creditBalance || 0).toFixed(2)),
+                                                        method: 'cash',
+                                                        reference: '',
+                                                        note: '',
+                                                        saving: false,
+                                                    })
+                                                }
+                                                className="btn-primary text-xs"
+                                            >
+                                                Collect Payment
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                                {Array.isArray(selectedCustomer.khataEntries) && selectedCustomer.khataEntries.length > 0 ? (
+                                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 bg-white rounded-lg border border-slate-200 px-2.5">
+                                        {[...selectedCustomer.khataEntries].reverse().slice(0, 15).map((entry, idx) => (
+                                            <div key={idx} className="py-1.5 flex items-center justify-between text-xs gap-2">
+                                                <div className="min-w-0">
+                                                    <span className={`font-semibold ${entry.type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                                        {entry.type === 'credit' ? 'Received (Jama)' : 'Credit Bill (Udhaar)'}
+                                                    </span>
+                                                    <span className="text-slate-500 ml-1.5 truncate">
+                                                        {entry.note || entry.billNumber || entry.method}
+                                                    </span>
+                                                </div>
+                                                <div className="text-right shrink-0">
+                                                    <span className={`font-mono font-semibold ${entry.type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                                        {entry.type === 'credit' ? '-' : '+'}{formatCurrency(entry.amount)}
+                                                    </span>
+                                                    <span className="block text-[10px] text-slate-400">
+                                                        {new Date(entry.recordedAt).toLocaleDateString()}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-slate-400">No khata transactions yet.</p>
+                                )}
+                            </div>
+                        )}
+
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                             <button
                                 type="button"
@@ -994,6 +1236,116 @@ export default function Customers() {
                     </div>
                 </div>
             )}
+
+            <Modal
+                open={Boolean(paymentModal)}
+                onClose={() => setPaymentModal(null)}
+                maxWidth="max-w-md"
+                eyebrow="Udhaar / Khata Settlement"
+                title={paymentModal ? `Collect Payment — ${paymentModal.customer.name}` : 'Collect Payment'}
+            >
+                {paymentModal && (
+                    <form
+                        onSubmit={async (e) => {
+                            e.preventDefault()
+                            try {
+                                setPaymentModal((prev) => ({ ...prev, saving: true }))
+                                const { data } = await customerAPI.collectPayment(paymentModal.customer._id, {
+                                    amount: Number(paymentModal.amount),
+                                    method: paymentModal.method,
+                                    reference: paymentModal.reference,
+                                    note: paymentModal.note,
+                                })
+                                toast.success('Udhaar payment recorded!')
+                                if (selectedCustomer?._id === data._id) {
+                                    setSelectedCustomer(data)
+                                }
+                                setPaymentModal(null)
+                                fetchCustomers(searchTerm)
+                            } catch (err) {
+                                toast.error(err.response?.data?.message || 'Failed to record payment')
+                                setPaymentModal((prev) => ({ ...prev, saving: false }))
+                            }
+                        }}
+                        className="space-y-3"
+                    >
+                        <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 flex items-center justify-between text-xs">
+                            <span className="text-rose-700 font-semibold">Pending Udhaar Balance</span>
+                            <span className="font-mono font-bold text-rose-700">
+                                {formatCurrency(paymentModal.customer.creditBalance || 0)}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="field-label mb-1">Amount Received *</label>
+                                <input
+                                    type="number"
+                                    min="0.01"
+                                    max={Number(paymentModal.customer.creditBalance || 0) + 0.05}
+                                    step="0.01"
+                                    required
+                                    value={paymentModal.amount}
+                                    onChange={(e) =>
+                                        setPaymentModal((prev) => ({ ...prev, amount: e.target.value }))
+                                    }
+                                    className="input-field font-mono"
+                                />
+                            </div>
+                            <div>
+                                <label className="field-label mb-1">Payment Mode</label>
+                                <select
+                                    value={paymentModal.method}
+                                    onChange={(e) =>
+                                        setPaymentModal((prev) => ({ ...prev, method: e.target.value }))
+                                    }
+                                    className="input-field"
+                                >
+                                    <option value="cash">Cash</option>
+                                    <option value="digital">Digital / UPI</option>
+                                    <option value="card">Card</option>
+                                    <option value="cheque">Cheque</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label className="field-label mb-1">Reference / UTR (Optional)</label>
+                            <input
+                                type="text"
+                                placeholder="UPI Ref / Cheque No."
+                                value={paymentModal.reference}
+                                onChange={(e) =>
+                                    setPaymentModal((prev) => ({ ...prev, reference: e.target.value }))
+                                }
+                                className="input-field"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label mb-1">Note</label>
+                            <input
+                                type="text"
+                                placeholder="Part payment / Full settlement"
+                                value={paymentModal.note}
+                                onChange={(e) =>
+                                    setPaymentModal((prev) => ({ ...prev, note: e.target.value }))
+                                }
+                                className="input-field"
+                            />
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button
+                                type="button"
+                                onClick={() => setPaymentModal(null)}
+                                className="btn-secondary"
+                            >
+                                Cancel
+                            </button>
+                            <button type="submit" disabled={paymentModal.saving} className="btn-primary">
+                                {paymentModal.saving ? 'Saving...' : 'Save Payment'}
+                            </button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
         </div>
     )
 }

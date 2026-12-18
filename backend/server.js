@@ -42,7 +42,7 @@ const startServer = async () => {
   try {
     const Medicine = require('./models/Medicine');
     const indexes = await Medicine.collection.indexes();
-    const legacyIdx = indexes.find((idx) => idx.name === 'batchNumber_1_supplier_1' && !idx.partialFilterExpression);
+    const legacyIdx = indexes.find((idx) => idx.name === 'batchNumber_1_supplier_1' && !idx.partialFilterExpression?.batchNumber);
     if (legacyIdx) {
       await Medicine.collection.dropIndex('batchNumber_1_supplier_1');
       await Medicine.syncIndexes();
@@ -82,7 +82,7 @@ const startServer = async () => {
   app.use(sanitizeInputs);
   app.use('/api', apiRateLimiter);
 
-  const uploadsDir = path.join(__dirname, 'uploads');
+  const uploadsDir = process.env.UPLOADS_DIR || path.join(__dirname, 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
   app.use('/uploads', express.static(uploadsDir));
 
@@ -96,6 +96,9 @@ const startServer = async () => {
   app.use('/api/reports', require('./routes/reportRoutes'));
   app.use('/api/settings', require('./routes/settingsRoutes'));
   app.use('/api/upload', require('./routes/uploadRoutes'));
+  app.use('/api/expenses', require('./routes/expenseRoutes'));
+  app.use('/api/storefront', require('./routes/storefrontRoutes'));
+  app.use('/api/shifts', require('./routes/shiftRoutes'));
 
   app.get('/api/health', (req, res) => {
     const dbReady = mongoose.connection.readyState === 1;
@@ -108,7 +111,7 @@ const startServer = async () => {
   });
 
   // Optional single-server mode: serve built React SPA (Docker / Render / VPS)
-  const frontendDist = path.join(__dirname, '..', 'frontend', 'dist');
+  const frontendDist = process.env.FRONTEND_DIST_PATH || path.join(__dirname, '..', 'frontend', 'dist');
   if (process.env.SERVE_FRONTEND === 'true' && fs.existsSync(frontendDist)) {
     app.use(express.static(frontendDist));
     app.use((req, res, next) => {

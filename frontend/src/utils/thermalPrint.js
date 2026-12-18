@@ -53,12 +53,14 @@ export const printThermalReceipt = (sale, settings = {}) => {
     const itemRowsHtml = items
         .map((item) => {
             const qty = Number(item.quantity || 0)
-            const qtyText =
+            const freeQty = Number(item.freeQuantity || 0)
+            const baseQtyText =
                 item.saleUnit === 'loose'
                     ? `${qty} Tab`
                     : Number(item.unitsPerPack || 1) > 1
                         ? `${qty} ${escapeHtml(item.packType || 'Strip')}`
                         : String(qty)
+            const qtyText = freeQty > 0 ? `${baseQtyText}+${freeQty}F` : baseQtyText
             const price = Number(item.price || 0)
             const amt = Number(item.subtotal ?? qty * price)
             const gstRate = Number(item.gstRate ?? 0)
@@ -132,10 +134,13 @@ export const printThermalReceipt = (sale, settings = {}) => {
 
   <div class="divider"></div>
 
-  <div class="meta-row"><span>Bill: <span class="bold">${escapeHtml(sale.billNumber)}</span></span><span>${escapeHtml((sale.paymentMethod || '').toUpperCase())}</span></div>
+  <div class="meta-row"><span>Bill: <span class="bold">${escapeHtml(sale.billNumber)}</span></span><span>${sale.saleMode === 'wholesale' ? 'B2B • ' : ''}${escapeHtml((sale.paymentMethod || '').toUpperCase())}</span></div>
   ${sale.paymentMethod === 'split' && Array.isArray(sale.paymentBreakdown) && sale.paymentBreakdown.length ? `<div class="meta-row"><span>Split: ${escapeHtml(sale.paymentBreakdown.map((p) => `${String(p.method).toUpperCase()} ${Number(p.amount).toFixed(2)}`).join(' + '))}</span></div>` : ''}
+  ${sale.paymentMethod === 'credit' ? `<div class="meta-row"><span>Paid: ${formatCurrency(sale.amountPaid || 0)}</span><span class="bold">Due: ${formatCurrency(sale.dueAmount || 0)}</span></div>` : ''}
   <div class="meta-row"><span>Date: ${escapeHtml(billDate)}</span></div>
   <div class="meta-row"><span>Customer: ${customerName}</span></div>
+  ${sale.customerGstin ? `<div class="meta-row"><span>Party GSTIN: ${escapeHtml(sale.customerGstin)}</span></div>` : ''}
+  ${sale.customerDlNumber ? `<div class="meta-row"><span>Party DL: ${escapeHtml(sale.customerDlNumber)}</span></div>` : ''}
   ${doctorName ? `<div class="meta-row"><span>Doctor: ${doctorName}</span>${rxNumber ? `<span>Rx: ${rxNumber}</span>` : ''}</div>` : ''}
   <div class="meta-row"><span>Staff: ${staffName}</span></div>
 

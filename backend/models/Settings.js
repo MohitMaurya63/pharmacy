@@ -111,6 +111,106 @@ const settingsSchema = new mongoose.Schema(
             type: Boolean,
             default: false,
         },
+        creditKhataEnabled: {
+            type: Boolean,
+            default: false,
+        },
+        wholesaleEnabled: {
+            type: Boolean,
+            default: false,
+        },
+        purchaseSchemeEnabled: {
+            type: Boolean,
+            default: false,
+        },
+        onlineStoreEnabled: {
+            type: Boolean,
+            default: false,
+        },
+        storeBannerTitle: {
+            type: String,
+            trim: true,
+            default: '',
+        },
+        storeBannerSubtitle: {
+            type: String,
+            trim: true,
+            default: '',
+        },
+        inventoryMethod: {
+            type: String,
+            enum: ['FEFO', 'FIFO', 'LIFO'],
+            default: 'FEFO',
+        },
+        freeDeliveryThreshold: {
+            type: Number,
+            default: 499,
+            min: 0,
+        },
+        deliveryFee: {
+            type: Number,
+            default: 30,
+            min: 0,
+        },
+        storeUpiId: {
+            type: String,
+            trim: true,
+            default: '',
+        },
+        storeUpiName: {
+            type: String,
+            trim: true,
+            default: '',
+        },
+        storeCoupons: [
+            {
+                code: { type: String, trim: true, uppercase: true, required: true },
+                type: { type: String, enum: ['percent', 'flat'], default: 'percent' },
+                value: { type: Number, default: 10, min: 0 },
+                maxDiscount: { type: Number, default: 100, min: 0 },
+                minOrder: { type: Number, default: 0, min: 0 },
+                active: { type: Boolean, default: true },
+            },
+        ],
+        deliveryZones: [
+            {
+                pincode: { type: String, trim: true, required: true },
+                areaName: { type: String, trim: true, default: '' },
+                etaText: { type: String, trim: true, default: 'Same Day Delivery' },
+                extraFee: { type: Number, default: 0, min: 0 },
+                active: { type: Boolean, default: true },
+            },
+        ],
+        rackLocations: {
+            type: [String],
+            default: ['A-01', 'A-02', 'B-01', 'B-02', 'C-01', 'D-01', 'E-01', 'F-01', 'G-01', 'Fridge-1', 'Narcotic-Safe'],
+        },
+        saltCatalog: {
+            type: [String],
+            default: [
+                'Paracetamol',
+                'Amoxycillin',
+                'Clavulanic Acid',
+                'Pantoprazole',
+                'Domperidone',
+                'Azithromycin',
+                'Montelukast',
+                'Levocetirizine',
+                'Metformin',
+                'Glimepiride',
+                'Telmisartan',
+                'Ibuprofen',
+                'Diclofenac',
+                'Cetirizine',
+                'Atorvastatin',
+                'Omeprazole',
+                'Rabeprazole',
+                'Ciprofloxacin',
+                'Cefixime',
+                'Aceclofenac',
+                'Caffeine',
+            ],
+        },
         labTestPresets: {
             type: [
                 {

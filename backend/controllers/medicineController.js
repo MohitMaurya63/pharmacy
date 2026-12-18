@@ -4,6 +4,7 @@ const StockAdjustment = require('../models/StockAdjustment');
 const Settings = require('../models/Settings');
 const { generateBarcodeString } = require('../utils/barcodeGenerator');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination');
+const { adjustStockBatches } = require('../utils/batchInventory');
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -178,6 +179,27 @@ const getMedicineById = async (req, res) => {
   }
 };
 
+const normalizeCompositions = (rawCompositions, fallbackSalt = '') => {
+  if (Array.isArray(rawCompositions)) {
+    const cleaned = rawCompositions
+      .map((c) => ({
+        saltName: String(c?.saltName || '').trim(),
+        strength: String(c?.strength || '').trim(),
+      }))
+      .filter((c) => c.saltName.length > 0);
+    if (cleaned.length > 0) {
+      const joined = cleaned
+        .map((c) => (c.strength ? `${c.saltName} ${c.strength}` : c.saltName))
+        .join(' + ');
+      return { compositions: cleaned, genericSalt: joined };
+    }
+  }
+  return {
+    compositions: [],
+    genericSalt: String(fallbackSalt || '').trim(),
+  };
+};
+
 // @desc    Create a medicine
 // @route   POST /api/medicines
 // @access  Private/Admin
@@ -215,8 +237,12 @@ const createMedicine = async (req, res) => {
     if (!name || !category) {
       return res.status(400).json({ message: 'Name and category are required' });
     }
-    if (!isService && (!batchNumber || !supplier)) {
-      return res.status(400).json({ message: 'Name, category, batch number, and supplier are required' });
+    const rawQty = isService ? 0 : Number(quantity || 0);
+    if (!isService && !supplier) {
+      return res.status(400).json({ message: 'Supplier is required for medicines' });
+    }
+    if (!isService && rawQty > 0 && !String(batchNumber || '').trim()) {
+      return res.status(400).json({ message: 'Batch number is required when opening quantity is greater than 0' });
     }
 
     const settings = await getAppSettings();
@@ -259,22 +285,29 @@ const createMedicine = async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     let expiry = null;
+    const trimmedBatch = String(batchNumber || '').trim();
     if (!isService) {
-      expiry = new Date(expiryDate);
-      if (!expiryDate || Number.isNaN(expiry.getTime())) {
-        return res.status(400).json({ message: 'Expiry date is invalid' });
-      }
-      if (expiry < today) {
-        return res.status(400).json({ message: 'Expiry date cannot be in the past' });
+      if (expiryDate) {
+        expiry = new Date(expiryDate);
+        if (Number.isNaN(expiry.getTime())) {
+          return res.status(400).json({ message: 'Expiry date is invalid' });
+        }
+        if (expiry < today) {
+          return res.status(400).json({ message: 'Expiry date cannot be in the past' });
+        }
+      } else if (parsedQuantity > 0) {
+        return res.status(400).json({ message: 'Expiry date is required when opening quantity is greater than 0' });
       }
 
-      const medicineExists = await Medicine.findOne({
-        itemType: { $ne: 'service' },
-        batchNumber: batchNumber.trim(),
-        supplier,
-      });
-      if (medicineExists) {
-        return res.status(400).json({ message: 'Medicine with this batch number already exists for the supplier' });
+      if (trimmedBatch) {
+        const medicineExists = await Medicine.findOne({
+          itemType: { $ne: 'service' },
+          batchNumber: trimmedBatch,
+          supplier,
+        });
+        if (medicineExists) {
+          return res.status(400).json({ message: 'Medicine with this batch number already exists for the supplier' });
+        }
       }
     }
 
@@ -294,6 +327,11 @@ const createMedicine = async (req, res) => {
 
     const validSchedule = ['OTC', 'H', 'H1', 'X'].includes(scheduleType) ? scheduleType : 'OTC';
 
+    const { compositions: normalizedComps, genericSalt: resolvedSalt } = normalizeCompositions(
+      req.body.compositions,
+      req.body.genericSalt
+    );
+
     const medicine = new Medicine({
       itemType,
       sampleType: sampleType !== undefined ? String(sampleType).trim() : '',
@@ -304,22 +342,31 @@ const createMedicine = async (req, res) => {
       validTo: isService && req.body.validTo ? new Date(req.body.validTo) : undefined,
       name: String(name).trim(),
       category: String(category).trim(),
-      batchNumber: isService ? undefined : String(batchNumber).trim(),
+      batchNumber: isService ? '' : trimmedBatch,
       price: parsedPrice,
       purchasePrice: parsedPurchasePrice,
       mrp: parsedMrp,
+      wholesalePrice:
+        !isService &&
+        req.body.wholesalePrice !== undefined &&
+        req.body.wholesalePrice !== '' &&
+        !Number.isNaN(Number(req.body.wholesalePrice)) &&
+        Number(req.body.wholesalePrice) >= 0
+          ? Number(req.body.wholesalePrice)
+          : 0,
       quantity: parsedQuantity,
-      expiryDate: isService ? undefined : expiryDate,
+      expiryDate: isService || !expiryDate ? undefined : expiryDate,
       supplier: isService ? undefined : supplier,
       description: description !== undefined ? String(description).trim() : '',
       reorderLevel: parsedReorder,
-      isExpired: isService ? false : expiry < today,
+      isExpired: isService || !expiry ? false : expiry < today,
       gstRate: parsedGst,
       barcode: normalizedBarcode,
       hsnCode: hsnCode !== undefined ? String(hsnCode).trim() : '',
       rackLocation: rackLocation !== undefined ? String(rackLocation).trim() : '',
       manufacturer: manufacturer !== undefined ? String(manufacturer).trim() : '',
-      genericSalt: req.body.genericSalt !== undefined ? String(req.body.genericSalt).trim() : '',
+      genericSalt: resolvedSalt,
+      compositions: normalizedComps,
       scheduleType: isService ? 'OTC' : validSchedule,
       imageUrl: req.body.imageUrl !== undefined ? String(req.body.imageUrl || '').trim() : '',
       packType: isService ? 'Test' : req.body.packType ? String(req.body.packType).trim() : 'Strip',
@@ -478,7 +525,20 @@ const updateMedicine = async (req, res) => {
     if (req.body.manufacturer !== undefined) {
       medicine.manufacturer = String(req.body.manufacturer).trim();
     }
-    if (req.body.genericSalt !== undefined) {
+    if (req.body.wholesalePrice !== undefined && req.body.wholesalePrice !== '') {
+      const parsedWp = Number(req.body.wholesalePrice);
+      if (!Number.isNaN(parsedWp) && parsedWp >= 0) {
+        medicine.wholesalePrice = parsedWp;
+      }
+    }
+    if (req.body.compositions !== undefined) {
+      const { compositions: normalizedComps, genericSalt: resolvedSalt } = normalizeCompositions(
+        req.body.compositions,
+        req.body.genericSalt !== undefined ? req.body.genericSalt : medicine.genericSalt
+      );
+      medicine.compositions = normalizedComps;
+      medicine.genericSalt = resolvedSalt;
+    } else if (req.body.genericSalt !== undefined) {
       medicine.genericSalt = String(req.body.genericSalt).trim();
     }
     if (req.body.scheduleType !== undefined && ['OTC', 'H', 'H1', 'X'].includes(req.body.scheduleType)) {
@@ -504,7 +564,7 @@ const updateMedicine = async (req, res) => {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    medicine.isExpired = new Date(medicine.expiryDate) < today;
+    medicine.isExpired = !isService && medicine.expiryDate ? new Date(medicine.expiryDate) < today : false;
 
     const updatedMedicine = await medicine.save();
     await updatedMedicine.populate('supplier');
@@ -645,24 +705,31 @@ const adjustMedicineStock = async (req, res) => {
       });
     }
 
-    medicine.quantity = newQuantity;
-    await medicine.save();
-    await medicine.populate('supplier');
+    await adjustStockBatches({
+      medicine,
+      deltaPacks: delta,
+      includeExpired: type === 'expired' || type === 'damage' || type === 'audit',
+      referenceType: 'StockAdjustment',
+      referenceNumber: medicine.batchNumber || '',
+      notes: `${type}: ${String(reason || '').trim() || 'Manual adjustment'}`,
+      performedBy: req.user._id,
+    });
+    const updatedMedicine = await Medicine.findById(medicine._id).populate('supplier');
 
     const adjustment = await StockAdjustment.create({
       medicineId: medicine._id,
       medicineName: medicine.name,
-      batchNumber: medicine.batchNumber || '',
+      batchNumber: updatedMedicine?.batchNumber || medicine.batchNumber || '',
       type,
       delta,
       previousQuantity,
-      newQuantity,
+      newQuantity: updatedMedicine ? updatedMedicine.quantity : newQuantity,
       reason: String(reason || '').trim(),
       adjustedBy: req.user._id,
     });
     await adjustment.populate('adjustedBy', 'name email');
 
-    res.status(201).json({ medicine, adjustment });
+    res.status(201).json({ medicine: updatedMedicine || medicine, adjustment });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -748,8 +815,12 @@ const bulkImportMedicines = async (req, res) => {
 
       const expiry = raw.expiryDate ? new Date(raw.expiryDate) : null;
 
-      if (!name || !batchNumber) {
-        errors.push({ row: rowNum, name: name || '(unnamed)', message: 'Name and Batch Number are required' });
+      if (!name) {
+        errors.push({ row: rowNum, name: '(unnamed)', message: 'Medicine Name is required' });
+        return;
+      }
+      if (quantity > 0 && !batchNumber) {
+        errors.push({ row: rowNum, name, message: 'Batch Number is required when Quantity > 0' });
         return;
       }
       if (!resolvedSupplier) {
@@ -768,17 +839,23 @@ const bulkImportMedicines = async (req, res) => {
         errors.push({ row: rowNum, name, message: 'Invalid quantity' });
         return;
       }
-      if (!expiry || Number.isNaN(expiry.getTime()) || expiry < today) {
+      if (quantity > 0 && (!expiry || Number.isNaN(expiry.getTime()) || expiry < today)) {
+        errors.push({ row: rowNum, name, message: 'Expiry date must be a valid future date (YYYY-MM-DD) when Quantity > 0' });
+        return;
+      }
+      if (expiry && (Number.isNaN(expiry.getTime()) || expiry < today)) {
         errors.push({ row: rowNum, name, message: 'Expiry date must be a valid future date (YYYY-MM-DD)' });
         return;
       }
 
-      const batchKey = `${batchNumber.toLowerCase()}::${String(resolvedSupplier)}`;
-      if (seenBatchKeys.has(batchKey)) {
-        errors.push({ row: rowNum, name, message: `Duplicate batch "${batchNumber}" for this supplier` });
-        return;
+      const batchKey = batchNumber ? `${batchNumber.toLowerCase()}::${String(resolvedSupplier)}` : '';
+      if (batchKey) {
+        if (seenBatchKeys.has(batchKey)) {
+          errors.push({ row: rowNum, name, message: `Duplicate batch "${batchNumber}" for this supplier` });
+          return;
+        }
+        seenBatchKeys.add(batchKey);
       }
-      seenBatchKeys.add(batchKey);
 
       let barcode = String(raw.barcode || '').trim();
       if (barcode) {

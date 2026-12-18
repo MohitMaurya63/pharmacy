@@ -6,8 +6,10 @@ import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import { PageSkeleton } from '../components/common/Skeleton'
 import { formatCurrency } from '../utils/format'
+import { exportToCSV } from '../utils/csvExport'
 
 export default function Suppliers() {
     const navigate = useNavigate()
@@ -28,6 +30,11 @@ export default function Suppliers() {
         notes: '',
     })
     const [supplierMedicines, setSupplierMedicines] = useState([])
+    const [showImportModal, setShowImportModal] = useState(false)
+    const [importRows, setImportRows] = useState([])
+    const [importFileName, setImportFileName] = useState('')
+    const [importing, setImporting] = useState(false)
+    const [importResult, setImportResult] = useState(null)
     const [loading, setLoading] = useState(true)
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState(null)
@@ -190,6 +197,22 @@ export default function Suppliers() {
         }
     }
 
+    const handleDownloadReturnPDF = async (ret) => {
+        try {
+            const res = await supplierAPI.downloadReturnPDF(ret._id)
+            const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }))
+            const a = document.createElement('a')
+            a.href = url
+            a.download = `DebitNote-${ret.debitNoteNumber || ret._id}.pdf`
+            document.body.appendChild(a)
+            a.click()
+            a.remove()
+            window.URL.revokeObjectURL(url)
+        } catch {
+            toast.error('Failed to download Debit Note PDF')
+        }
+    }
+
     const handleChange = (e) => {
         const { name, value } = e.target
         setFormData((prev) => ({ ...prev, [name]: value }))
@@ -210,6 +233,136 @@ export default function Suppliers() {
         setShowForm(false)
         setFormData(resetForm())
         setModalError('')
+    }
+
+    const parseCSVLine = (line) => {
+        const result = []
+        let current = ''
+        let inQuotes = false
+        for (let i = 0; i < line.length; i += 1) {
+            const ch = line[i]
+            if (ch === '"') {
+                if (inQuotes && line[i + 1] === '"') {
+                    current += '"'
+                    i += 1
+                } else {
+                    inQuotes = !inQuotes
+                }
+            } else if (ch === ',' && !inQuotes) {
+                result.push(current.trim())
+                current = ''
+            } else {
+                current += ch
+            }
+        }
+        result.push(current.trim())
+        return result
+    }
+
+    const handleExportSuppliersCSV = async () => {
+        try {
+            const { data } = await supplierAPI.getAll({ limit: 1000 })
+            const rows = Array.isArray(data) ? data : data?.data || []
+            if (rows.length === 0) {
+                toast.warning('No suppliers to export')
+                return
+            }
+            exportToCSV(
+                `suppliers-${new Date().toISOString().split('T')[0]}.csv`,
+                ['Supplier Name', 'Phone', 'Email', 'Address', 'City', 'State', 'Pincode', 'GST Number', 'Contact Person', 'Status'],
+                rows.map((s) => [
+                    s.supplierName,
+                    s.phone,
+                    s.email || '',
+                    s.address || '',
+                    s.city || '',
+                    s.state || '',
+                    s.pincode || '',
+                    s.gstNumber || '',
+                    s.contactPerson || '',
+                    s.isActive === false ? 'Inactive' : 'Active',
+                ])
+            )
+            toast.success(`Exported ${rows.length} suppliers to CSV`)
+        } catch {
+            toast.error('Failed to export suppliers CSV')
+        }
+    }
+
+    const handleDownloadSampleSupplierCSV = () => {
+        exportToCSV(
+            'suppliers-import-sample.csv',
+            ['Supplier Name', 'Phone', 'Email', 'Address', 'City', 'State', 'Pincode', 'GST Number', 'Contact Person'],
+            [
+                ['MedLife Pharma Distributors', '9820112233', 'orders@medlifepharma.in', '14 Pharma Market, Andheri East', 'Mumbai', 'Maharashtra', '400069', '27AABCM1234K1Z5', 'Rajesh Sharma'],
+                ['Apex MedTech Agencies', '9811223344', 'sales@apexmedtech.com', '22 Medical Plaza, Sector 18', 'Noida', 'Uttar Pradesh', '201301', '09AABCA5678L1Z2', 'Amit Verma'],
+            ]
+        )
+    }
+
+    const handleSupplierCSVChange = async (e) => {
+        const file = e.target.files?.[0]
+        if (!file) return
+        setImportResult(null)
+        setImportFileName(file.name)
+        try {
+            const text = await file.text()
+            const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
+            if (lines.length < 2) {
+                toast.error('CSV must include a header row and at least one supplier row')
+                setImportRows([])
+                return
+            }
+            const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''))
+            const mapped = lines.slice(1).map((line) => {
+                const cols = parseCSVLine(line)
+                const get = (...keys) => {
+                    for (const key of keys) {
+                        const idx = headers.indexOf(key)
+                        if (idx !== -1 && cols[idx] !== undefined) return cols[idx]
+                    }
+                    return ''
+                }
+                return {
+                    supplierName: get('suppliername', 'name', 'partyname', 'company'),
+                    phone: get('phone', 'mobile', 'contactno'),
+                    email: get('email'),
+                    address: get('address'),
+                    city: get('city'),
+                    state: get('state'),
+                    pincode: get('pincode', 'pin', 'zip'),
+                    gstNumber: get('gstnumber', 'gstin', 'gst'),
+                    contactPerson: get('contactperson', 'contact'),
+                }
+            })
+            setImportRows(mapped)
+        } catch {
+            toast.error('Could not read CSV file')
+            setImportRows([])
+        }
+        e.target.value = ''
+    }
+
+    const handleSupplierBulkImport = async () => {
+        if (importRows.length === 0) {
+            toast.error('Please select a valid CSV file first')
+            return
+        }
+        try {
+            setImporting(true)
+            const { data } = await supplierAPI.bulkImport({ items: importRows })
+            setImportResult(data)
+            if (data.importedCount > 0) {
+                toast.success(`Imported ${data.importedCount} suppliers`)
+                fetchSuppliers()
+            } else {
+                toast.warning('No suppliers imported; check row errors below')
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Supplier import failed')
+        } finally {
+            setImporting(false)
+        }
     }
 
     const handleSubmit = async (e) => {
@@ -308,10 +461,30 @@ export default function Suppliers() {
                             Expiry Returns
                         </button>
                     </div>
+                    <button type="button" onClick={handleExportSuppliersCSV} className="btn-secondary inline-flex items-center gap-1.5">
+                        {ActionIcons.download}
+                        <span>Export CSV</span>
+                    </button>
                     {isAdmin && (
-                        <button type="button" onClick={handleOpenReturnModal} className="btn-secondary">
-                            + Expiry Return
-                        </button>
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setImportRows([])
+                                    setImportFileName('')
+                                    setImportResult(null)
+                                    setShowImportModal(true)
+                                }}
+                                className="btn-secondary inline-flex items-center gap-1.5"
+                            >
+                                {ActionIcons.upload}
+                                <span>Import CSV</span>
+                            </button>
+                            <button type="button" onClick={handleOpenReturnModal} className="btn-secondary inline-flex items-center gap-1.5">
+                                {ActionIcons.return}
+                                <span>Expiry Return</span>
+                            </button>
+                        </>
                     )}
                     <button
                         type="button"
@@ -320,9 +493,10 @@ export default function Suppliers() {
                             setModalError('')
                             setShowForm(true)
                         }}
-                        className="btn-primary shrink-0"
+                        className="btn-primary shrink-0 inline-flex items-center gap-1.5"
                     >
-                        + Add Supplier
+                        {ActionIcons.plus}
+                        <span>Add Supplier</span>
                     </button>
                 </div>
             </div>
@@ -561,7 +735,7 @@ export default function Suppliers() {
 
                 <div className="hidden lg:block overflow-x-auto">
                     <table className="w-full">
-                        <thead>
+                        <thead className="table-head-sticky">
                             <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                 <th className="text-left py-2.5 px-3">Name</th>
                                 <th className="text-left py-2.5 px-3">Phone</th>
@@ -584,27 +758,33 @@ export default function Suppliers() {
                                         {supplier.gstNumber || '-'}
                                     </td>
                                     <td className="text-center py-2.5 px-3 whitespace-nowrap">
-                                        <div className="inline-flex items-center gap-3">
+                                        <div className="inline-flex items-center gap-1.5">
                                             <button
                                                 type="button"
                                                 onClick={() => handleViewSupplier(supplier)}
-                                                className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                title="View Supplier"
+                                                aria-label="View Supplier"
+                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                             >
-                                                View
+                                                {ActionIcons.eye}
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => handleEditSupplier(supplier)}
-                                                className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                title="Edit Supplier"
+                                                aria-label="Edit Supplier"
+                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                             >
-                                                Edit
+                                                {ActionIcons.edit}
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => handleDelete(supplier._id)}
-                                                className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                title="Delete Supplier"
+                                                aria-label="Delete Supplier"
+                                                className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100"
                                             >
-                                                Delete
+                                                {ActionIcons.trash}
                                             </button>
                                         </div>
                                     </td>
@@ -631,27 +811,30 @@ export default function Suppliers() {
                                 <p>Phone: <span className="font-mono">{supplier.phone}</span></p>
                                 <p>Email: {supplier.email || '-'}</p>
                             </div>
-                            <div className="flex justify-end gap-3 pt-2 border-t border-slate-100 text-xs">
+                            <div className="flex justify-end gap-1.5 pt-2 border-t border-slate-100 text-xs">
                                 <button
                                     type="button"
                                     onClick={() => setSelectedSupplier(supplier)}
-                                    className="text-slate-600 hover:text-slate-900 font-semibold"
+                                    title="View Supplier"
+                                    className="p-1.5 rounded-md border border-slate-200 text-slate-700"
                                 >
-                                    View
+                                    {ActionIcons.eye}
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => handleEditSupplier(supplier)}
-                                    className="text-teal-700 hover:text-teal-900 font-semibold"
+                                    title="Edit Supplier"
+                                    className="p-1.5 rounded-md border border-teal-200 text-teal-700"
                                 >
-                                    Edit
+                                    {ActionIcons.edit}
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => handleDelete(supplier._id)}
-                                    className="text-rose-600 hover:text-rose-800 font-semibold"
+                                    title="Delete Supplier"
+                                    className="p-1.5 rounded-md border border-rose-200 text-rose-600"
                                 >
-                                    Delete
+                                    {ActionIcons.trash}
                                 </button>
                             </div>
                         </div>
@@ -987,17 +1170,28 @@ export default function Suppliers() {
                                                 {new Date(ret.createdAt).toLocaleDateString()}
                                             </td>
                                             <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                                {isAdmin && ret.status !== 'settled' ? (
+                                                <div className="inline-flex items-center gap-1.5">
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleSettleReturn(ret)}
-                                                        className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold"
+                                                        onClick={() => handleDownloadReturnPDF(ret)}
+                                                        title="Download Debit Note PDF"
+                                                        aria-label="Download Debit Note PDF"
+                                                        className="icon-btn border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                     >
-                                                        Mark Settled
+                                                        {ActionIcons.pdf}
                                                     </button>
-                                                ) : (
-                                                    <span className="text-xs text-slate-400">—</span>
-                                                )}
+                                                    {isAdmin && ret.status !== 'settled' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleSettleReturn(ret)}
+                                                            title="Mark Settled"
+                                                            aria-label="Mark Settled"
+                                                            className="icon-btn border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100"
+                                                        >
+                                                            {ActionIcons.check}
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </td>
                                         </tr>
                                     ))
@@ -1121,6 +1315,77 @@ export default function Suppliers() {
                         </button>
                     </div>
                 </form>
+            </Modal>
+
+            <Modal
+                open={showImportModal}
+                onClose={() => setShowImportModal(false)}
+                subtitle="Bulk Distributor Onboarding"
+                title="Import Suppliers from CSV"
+                maxWidth="max-w-lg"
+            >
+                <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                        <span className="text-slate-600">
+                            Max 500 rows. Required: <span className="font-semibold">Supplier Name, Phone, Address</span>.
+                        </span>
+                        <button
+                            type="button"
+                            onClick={handleDownloadSampleSupplierCSV}
+                            className="text-teal-700 font-semibold hover:underline shrink-0"
+                        >
+                            Download Sample CSV
+                        </button>
+                    </div>
+
+                    <div>
+                        <label className="field-label mb-1.5">Select CSV File</label>
+                        <input
+                            type="file"
+                            accept=".csv,text/csv"
+                            onChange={handleSupplierCSVChange}
+                            className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100 cursor-pointer"
+                        />
+                        {importFileName && (
+                            <p className="text-xs text-slate-500 mt-1.5">
+                                Loaded <span className="font-semibold">{importFileName}</span> —{' '}
+                                <span className="font-mono font-semibold text-teal-700">{importRows.length}</span> rows ready
+                            </p>
+                        )}
+                    </div>
+
+                    {importResult && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-1.5 text-xs">
+                            <div className="flex items-center gap-4 font-semibold">
+                                <span className="text-emerald-700">Imported: {importResult.importedCount}</span>
+                                <span className="text-amber-700">Skipped: {importResult.skippedCount}</span>
+                            </div>
+                            {Array.isArray(importResult.errors) && importResult.errors.length > 0 && (
+                                <div className="max-h-28 overflow-y-auto space-y-1 text-[11px] text-rose-700 border-t border-slate-200 pt-1.5">
+                                    {importResult.errors.map((errItem, idx) => (
+                                        <p key={idx}>
+                                            Row {errItem.row} ({errItem.name}): {errItem.message}
+                                        </p>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" onClick={() => setShowImportModal(false)} className="btn-secondary">
+                            Close
+                        </button>
+                        <button
+                            type="button"
+                            disabled={importing || importRows.length === 0}
+                            onClick={handleSupplierBulkImport}
+                            className="btn-primary"
+                        >
+                            {importing ? 'Importing...' : `Import ${importRows.length || ''} Suppliers`}
+                        </button>
+                    </div>
+                </div>
             </Modal>
         </div>
     )

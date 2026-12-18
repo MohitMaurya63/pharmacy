@@ -1,10 +1,12 @@
 const Purchase = require('../models/Purchase');
 const Medicine = require('../models/Medicine');
 const Supplier = require('../models/Supplier');
+const Sale = require('../models/Sale');
 const Settings = require('../models/Settings');
 const Counter = require('../models/Counter');
 const { generateBarcodeString } = require('../utils/barcodeGenerator');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination');
+const { receivePurchaseBatch, deductStockFromBatches } = require('../utils/batchInventory');
 
 const getInitialPurchaseSequence = async () => {
   try {
@@ -180,6 +182,8 @@ const createPurchase = async (req, res) => {
 
     const processedMedicines = [];
     let computedTotalCost = 0;
+    let computedTotalGst = 0;
+    const schemeEnabled = Boolean(settings.purchaseSchemeEnabled);
 
     for (const item of medicines) {
       const qty = Number(item.quantity);
@@ -232,22 +236,48 @@ const createPurchase = async (req, res) => {
         }
       }
 
-      const itemSubtotal = qty * price;
+      const freeQty = schemeEnabled && !Number.isNaN(Number(item.freeQuantity))
+        ? Math.max(0, Number(item.freeQuantity || 0))
+        : 0;
+      const itemGstRate = schemeEnabled && !Number.isNaN(Number(item.gstRate))
+        ? Math.max(0, Math.min(100, Number(item.gstRate || 0)))
+        : 0;
+      const baseSubtotal = Number((qty * price).toFixed(2));
+      const itemGstAmount = Number(((baseSubtotal * itemGstRate) / 100).toFixed(2));
+      const itemSubtotal = Number((baseSubtotal + itemGstAmount).toFixed(2));
       computedTotalCost += itemSubtotal;
+      computedTotalGst += itemGstAmount;
 
-      if (status === 'received') {
-        medicine.quantity += qty;
-        await medicine.save();
-      }
+      const packsPerPurchaseUnit = Math.max(1, Number(item.packsPerPurchaseUnit || 1));
+      const purchaseUnit = String(item.purchaseUnit || medicine.packType || 'Strip').trim();
+      const totalPacksAdded = Number(((qty + freeQty) * packsPerPurchaseUnit).toFixed(4));
+      const lineBatchNumber = String(item.batchNumber || medicine.batchNumber || '').trim();
+      const lineExpiryDate = item.expiryDate ? new Date(item.expiryDate) : medicine.expiryDate;
 
       processedMedicines.push({
         medicineId: medicine._id,
         medicineName: medicine.name,
-        batchNumber: medicine.batchNumber,
+        batchNumber: lineBatchNumber,
+        expiryDate: lineExpiryDate,
+        purchaseUnit,
+        packsPerPurchaseUnit,
         quantity: qty,
+        freeQuantity: freeQty,
         price,
+        gstRate: itemGstRate,
+        gstAmount: itemGstAmount,
         subtotal: itemSubtotal,
       });
+
+      item._receiveMeta = {
+        medicine,
+        batchNumber: lineBatchNumber,
+        expiryDate: lineExpiryDate,
+        packsAdded: totalPacksAdded,
+        purchaseUnit,
+        packsPerPurchaseUnit,
+        unitCost: packsPerPurchaseUnit > 1 ? Number((price / packsPerPurchaseUnit).toFixed(2)) : price,
+      };
     }
 
     const purchaseNumber = await generatePurchaseNumber();
@@ -260,6 +290,7 @@ const createPurchase = async (req, res) => {
       purchaseNumber,
       supplier,
       medicines: processedMedicines,
+      totalGstAmount: Number(computedTotalGst.toFixed(2)),
       totalCost,
       notes: notes || '',
       invoiceImageUrl: invoiceImageUrl ? String(invoiceImageUrl).trim() : '',
@@ -268,6 +299,19 @@ const createPurchase = async (req, res) => {
     });
 
     const createdPurchase = await purchase.save();
+    if (status === 'received') {
+      for (const rawItem of medicines) {
+        if (rawItem._receiveMeta) {
+          await receivePurchaseBatch({
+            ...rawItem._receiveMeta,
+            purchaseId: createdPurchase._id,
+            supplierId: supplier,
+            purchaseNumber,
+            performedBy: req.user?._id,
+          });
+        }
+      }
+    }
     await createdPurchase.populate('supplier');
     await createdPurchase.populate('medicines.medicineId');
 
@@ -306,8 +350,21 @@ const updatePurchaseStatus = async (req, res) => {
           if (!medicine) {
             return res.status(404).json({ message: 'Medicine not found for purchase item' });
           }
-          medicine.quantity += item.quantity;
-          await medicine.save();
+          const packsPerUnit = Math.max(1, Number(item.packsPerPurchaseUnit || 1));
+          const addStockQty = Number(((Number(item.quantity || 0) + Number(item.freeQuantity || 0)) * packsPerUnit).toFixed(4));
+          await receivePurchaseBatch({
+            medicine,
+            batchNumber: item.batchNumber || medicine.batchNumber,
+            expiryDate: item.expiryDate || medicine.expiryDate,
+            packsAdded: addStockQty,
+            purchaseUnit: item.purchaseUnit || medicine.packType || 'Strip',
+            packsPerPurchaseUnit: packsPerUnit,
+            unitCost: packsPerUnit > 1 ? Number((Number(item.price || 0) / packsPerUnit).toFixed(2)) : Number(item.price || 0),
+            purchaseId: purchase._id,
+            supplierId: purchase.supplier,
+            purchaseNumber: purchase.purchaseNumber,
+            performedBy: req.user?._id,
+          });
         }
         purchase.inventoryAdjusted = true;
       }
@@ -318,11 +375,16 @@ const updatePurchaseStatus = async (req, res) => {
           if (!medicine) {
             return res.status(404).json({ message: 'Medicine not found for purchase item' });
           }
-          if (medicine.quantity < item.quantity) {
-            return res.status(400).json({ message: `Insufficient stock to reverse ${item.medicineName}` });
-          }
-          medicine.quantity -= item.quantity;
-          await medicine.save();
+          const packsPerUnit = Math.max(1, Number(item.packsPerPurchaseUnit || 1));
+          const reverseStockQty = Number(((Number(item.quantity || 0) + Number(item.freeQuantity || 0)) * packsPerUnit).toFixed(4));
+          await deductStockFromBatches({
+            medicine,
+            packQtyRequired: reverseStockQty,
+            method: 'LIFO',
+            referenceType: 'PurchaseReversal',
+            referenceNumber: purchase.purchaseNumber,
+            performedBy: req.user?._id,
+          });
         }
         purchase.inventoryAdjusted = false;
       }
@@ -421,6 +483,98 @@ const recordPurchasePayment = async (req, res) => {
   }
 };
 
+// @desc    Get smart reorder suggestions grouped by supplier (low stock + fast moving)
+// @route   GET /api/purchases/reorder-suggestions
+// @access  Private/Admin
+const getReorderSuggestions = async (req, res) => {
+  try {
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [medicines, recentSales, pendingPurchases] = await Promise.all([
+      Medicine.find({ itemType: { $ne: 'service' }, supplier: { $ne: null } })
+        .populate('supplier', 'supplierName phone email')
+        .sort({ quantity: 1 }),
+      Sale.find({ status: 'completed', createdAt: { $gte: thirtyDaysAgo } }).select('items.medicineId items.quantity items.saleUnit items.unitsPerPack'),
+      Purchase.find({ status: 'pending' }).select('medicines.medicineId'),
+    ]);
+
+    const sold30dMap = {};
+    recentSales.forEach((sale) => {
+      (sale.items || []).forEach((it) => {
+        const mid = String(it.medicineId || '');
+        if (!mid) return;
+        const upp = Math.max(1, Number(it.unitsPerPack || 1));
+        const packEq = it.saleUnit === 'loose' && upp > 1 ? Number(it.quantity || 0) / upp : Number(it.quantity || 0);
+        sold30dMap[mid] = (sold30dMap[mid] || 0) + packEq;
+      });
+    });
+
+    const pendingMedIds = new Set();
+    pendingPurchases.forEach((p) => {
+      (p.medicines || []).forEach((m) => {
+        if (m.medicineId) pendingMedIds.add(String(m.medicineId));
+      });
+    });
+
+    const groupsMap = {};
+    medicines.forEach((med) => {
+      if (!med.supplier?._id) return;
+      const mid = String(med._id);
+      const qty = Number(med.quantity || 0);
+      const reorderLvl = Number(med.reorderLevel ?? 10);
+      const sold30d = Number((sold30dMap[mid] || 0).toFixed(1));
+      const dailyVelocity = sold30d / 30;
+      const daysLeft = dailyVelocity > 0 ? qty / dailyVelocity : 999;
+
+      const isLow = qty <= reorderLvl;
+      const isFastMovingRisk = dailyVelocity > 0 && daysLeft <= 7;
+      if (!isLow && !isFastMovingRisk) return;
+
+      const targetStock = Math.max(reorderLvl * 2, Math.ceil(dailyVelocity * 15), 10);
+      const suggestedQty = Math.max(1, Math.ceil(targetStock - qty));
+      const unitCost = Number(med.purchasePrice || 0) > 0 ? Number(med.purchasePrice) : Number((Number(med.price || 0) * 0.7).toFixed(2));
+      const sid = String(med.supplier._id);
+
+      if (!groupsMap[sid]) {
+        groupsMap[sid] = {
+          supplierId: sid,
+          supplierName: med.supplier.supplierName,
+          phone: med.supplier.phone || '',
+          items: [],
+          estimatedCost: 0,
+        };
+      }
+
+      groupsMap[sid].items.push({
+        medicineId: mid,
+        medicineName: med.name,
+        batchNumber: med.batchNumber || '',
+        currentQty: qty,
+        reorderLevel: reorderLvl,
+        sold30d,
+        daysLeft: dailyVelocity > 0 ? Math.max(0, Math.round(daysLeft)) : null,
+        hasPendingPo: pendingMedIds.has(mid),
+        suggestedQty,
+        unitCost,
+        gstRate: Number(med.gstRate ?? 12),
+      });
+      groupsMap[sid].estimatedCost = Number(
+        (groupsMap[sid].estimatedCost + suggestedQty * unitCost).toFixed(2)
+      );
+    });
+
+    const groups = Object.values(groupsMap).sort((a, b) => b.items.length - a.items.length);
+    const totalItems = groups.reduce((s, g) => s + g.items.length, 0);
+
+    res.json({
+      totalSuppliers: groups.length,
+      totalItems,
+      groups,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getPurchases,
   getPurchaseById,
@@ -428,4 +582,5 @@ module.exports = {
   updatePurchaseStatus,
   deletePurchase,
   recordPurchasePayment,
+  getReorderSuggestions,
 };

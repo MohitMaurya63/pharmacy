@@ -33,12 +33,16 @@ const searchCustomers = async (req, res) => {
 const getCustomers = async (req, res) => {
   try {
     const search = String(req.query.search || '').trim();
-    const { contact, sort, segment } = req.query;
+    const { contact, sort, segment, customerType } = req.query;
     const conditions = [];
 
     if (search) {
       const regex = new RegExp(escapeRegex(search), 'i');
-      conditions.push({ $or: [{ name: regex }, { email: regex }, { phone: regex }] });
+      conditions.push({ $or: [{ name: regex }, { email: regex }, { phone: regex }, { gstin: regex }] });
+    }
+
+    if (customerType === 'retail' || customerType === 'wholesale') {
+      conditions.push({ customerType });
     }
 
     if (contact === 'phone') {
@@ -73,11 +77,19 @@ const getCustomers = async (req, res) => {
         status: 'completed',
       });
       conditions.push({ _id: { $in: buyerIds } });
+    } else if (segment === 'withDue') {
+      conditions.push({ creditBalance: { $gt: 0 } });
     }
 
     const filter = conditions.length > 0 ? { $and: conditions } : {};
     const sortOption =
-      sort === 'oldest' ? { createdAt: 1 } : sort === 'name' ? { name: 1 } : { createdAt: -1 };
+      sort === 'oldest'
+        ? { createdAt: 1 }
+        : sort === 'name'
+          ? { name: 1 }
+          : sort === 'due'
+            ? { creditBalance: -1, createdAt: -1 }
+            : { createdAt: -1 };
 
     const { isPaginated, page, limit, skip } = parsePagination(req.query, 10);
 
@@ -89,15 +101,24 @@ const getCustomers = async (req, res) => {
       const [total, customers, allCustomers, linkedSales] = await Promise.all([
         Customer.countDocuments(filter),
         Customer.find(filter).sort(sortOption).skip(skip).limit(limit),
-        Customer.find({}).select('email phone createdAt'),
+        Customer.find({}).select('email phone createdAt creditBalance customerType'),
         Sale.find({ customerId: { $ne: null }, status: 'completed' }).select('customerId totalAmount'),
       ]);
 
       let newThisMonth = 0;
       let withContact = 0;
+      let totalOutstandingCredit = 0;
+      let dueCustomersCount = 0;
+      let wholesaleCount = 0;
       allCustomers.forEach((c) => {
         if (c.createdAt && new Date(c.createdAt) >= startOfMonth) newThisMonth += 1;
         if (c.email || c.phone) withContact += 1;
+        const bal = Number(c.creditBalance || 0);
+        if (bal > 0) {
+          totalOutstandingCredit += bal;
+          dueCustomersCount += 1;
+        }
+        if (c.customerType === 'wholesale') wholesaleCount += 1;
       });
 
       const customerOrders = {};
@@ -118,6 +139,9 @@ const getCustomers = async (req, res) => {
           withContact,
           repeatBuyers,
           totalCustomerRevenue,
+          totalOutstandingCredit: Number(totalOutstandingCredit.toFixed(2)),
+          dueCustomersCount,
+          wholesaleCount,
         },
       });
     }
@@ -198,6 +222,13 @@ const createCustomer = async (req, res) => {
         req.body.refillIntervalDays && Number(req.body.refillIntervalDays) >= 1
           ? Number(req.body.refillIntervalDays)
           : 30,
+      customerType: req.body.customerType === 'wholesale' ? 'wholesale' : 'retail',
+      gstin: String(req.body.gstin || '').trim().toUpperCase(),
+      drugLicenseNumber: String(req.body.drugLicenseNumber || '').trim().toUpperCase(),
+      creditLimit:
+        req.body.creditLimit !== undefined && req.body.creditLimit !== '' && Number(req.body.creditLimit) >= 0
+          ? Number(req.body.creditLimit)
+          : 0,
     });
 
     const createdCustomer = await customer.save();
@@ -236,6 +267,21 @@ const updateCustomer = async (req, res) => {
       const interval = Number(req.body.refillIntervalDays);
       if (!Number.isNaN(interval) && interval >= 1 && interval <= 365) {
         customer.refillIntervalDays = interval;
+      }
+    }
+    if (req.body.customerType === 'retail' || req.body.customerType === 'wholesale') {
+      customer.customerType = req.body.customerType;
+    }
+    if (req.body.gstin !== undefined) {
+      customer.gstin = String(req.body.gstin || '').trim().toUpperCase();
+    }
+    if (req.body.drugLicenseNumber !== undefined) {
+      customer.drugLicenseNumber = String(req.body.drugLicenseNumber || '').trim().toUpperCase();
+    }
+    if (req.body.creditLimit !== undefined && req.body.creditLimit !== '') {
+      const limitVal = Number(req.body.creditLimit);
+      if (!Number.isNaN(limitVal) && limitVal >= 0) {
+        customer.creditLimit = limitVal;
       }
     }
 
@@ -355,6 +401,74 @@ const getRefillReminders = async (req, res) => {
   }
 };
 
+// @desc    Collect udhaar / credit payment from customer and settle oldest due sales
+// @route   POST /api/customers/:id/payments
+// @access  Private
+const collectCustomerPayment = async (req, res) => {
+  try {
+    const customer = await Customer.findById(req.params.id);
+    if (!customer) {
+      return res.status(404).json({ message: 'Customer not found' });
+    }
+
+    const amount = Number(Number(req.body.amount || 0).toFixed(2));
+    if (Number.isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ message: 'Payment amount must be greater than 0' });
+    }
+
+    const currentBalance = Number(customer.creditBalance || 0);
+    if (currentBalance <= 0) {
+      return res.status(400).json({ message: 'This customer has no pending credit balance' });
+    }
+    if (amount > currentBalance + 0.05) {
+      return res.status(400).json({
+        message: `Payment amount (${amount.toFixed(2)}) exceeds pending due (${currentBalance.toFixed(2)})`,
+      });
+    }
+
+    const method = ['cash', 'card', 'cheque', 'digital'].includes(String(req.body.method || '').toLowerCase())
+      ? String(req.body.method).toLowerCase()
+      : 'cash';
+    const reference = String(req.body.reference || '').trim();
+    const note = String(req.body.note || '').trim();
+
+    // Settle oldest due sales FIFO
+    let remainingToApply = amount;
+    const dueSales = await Sale.find({
+      customerId: customer._id,
+      status: 'completed',
+      dueAmount: { $gt: 0 },
+    }).sort({ createdAt: 1 });
+
+    for (const sale of dueSales) {
+      if (remainingToApply <= 0.009) break;
+      const saleDue = Number(sale.dueAmount || 0);
+      const applyAmt = Math.min(saleDue, remainingToApply);
+      sale.amountPaid = Number((Number(sale.amountPaid || 0) + applyAmt).toFixed(2));
+      sale.dueAmount = Math.max(0, Number((saleDue - applyAmt).toFixed(2)));
+      sale.paymentStatus = sale.dueAmount <= 0.01 ? 'paid' : 'partial';
+      await sale.save();
+      remainingToApply = Number((remainingToApply - applyAmt).toFixed(2));
+    }
+
+    customer.creditBalance = Math.max(0, Number((currentBalance - amount).toFixed(2)));
+    customer.khataEntries.push({
+      type: 'credit',
+      amount,
+      method,
+      reference,
+      note: note || 'Udhaar payment received',
+      recordedBy: req.user._id,
+      recordedAt: new Date(),
+    });
+
+    const updatedCustomer = await customer.save();
+    res.json(updatedCustomer);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   searchCustomers,
   getCustomers,
@@ -363,4 +477,5 @@ module.exports = {
   updateCustomer,
   deleteCustomer,
   getRefillReminders,
+  collectCustomerPayment,
 };

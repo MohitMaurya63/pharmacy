@@ -14,6 +14,9 @@ const {
     getReturnsAudit,
     getLabTestReport,
     getCustomerAnalytics,
+    getDoctorAnalytics,
+    getBatchReport,
+    getStockMovementsReport,
 } = require('../controllers/reportController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -30,5 +33,8 @@ router.get('/staff-performance', protect, getStaffPerformance);
 router.get('/returns-audit', protect, getReturnsAudit);
 router.get('/lab-tests', protect, getLabTestReport);
 router.get('/customers', protect, getCustomerAnalytics);
+router.get('/doctors', protect, getDoctorAnalytics);
+router.get('/batches', protect, getBatchReport);
+router.get('/stock-movements', protect, getStockMovementsReport);
 
 module.exports = router;

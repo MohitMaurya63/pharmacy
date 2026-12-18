@@ -106,6 +106,21 @@ export default function Navbar({ onToggleSidebar }) {
 
                 {user && (
                     <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent('open-command-palette'))}
+                            className="hidden sm:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50/80 text-slate-500 hover:text-slate-800 hover:border-teal-300 text-xs transition"
+                            title="Global Command Search (Ctrl+K)"
+                        >
+                            <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <circle cx="11" cy="11" r="7" />
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M20 20l-3.5-3.5" />
+                            </svg>
+                            <span>Quick Jump...</span>
+                            <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-500">
+                                Ctrl+K
+                            </kbd>
+                        </button>
                         <div ref={bellRef} className="relative">
                             <button
                                 type="button"

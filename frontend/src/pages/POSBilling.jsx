@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { customerAPI, medicineAPI, saleAPI, resolveMediaUrl } from '../services/api'
+import { customerAPI, medicineAPI, saleAPI, shiftAPI, resolveMediaUrl } from '../services/api'
 import { formatCurrency } from '../utils/format'
 import { printThermalReceipt } from '../utils/thermalPrint'
 import { shareBillOnWhatsApp } from '../utils/whatsappShare'
@@ -16,9 +16,14 @@ export default function POSBilling() {
     const navigate = useNavigate()
     const searchInputRef = useRef(null)
     const checkoutRef = useRef(null)
+    const customerInputRef = useRef(null)
+    const discountInputRef = useRef(null)
+    const paymentSelectRef = useRef(null)
+    const qtyInputRefs = useRef({})
     const { settings } = useSettings()
     const { toast, confirm } = useUI()
     const [medicines, setMedicines] = useState([])
+    const [highlightedIdx, setHighlightedIdx] = useState(0)
     const [categories, setCategories] = useState([])
     const [categoryFilter, setCategoryFilter] = useState('')
     const [cart, setCart] = useState([])
@@ -27,6 +32,13 @@ export default function POSBilling() {
     const [notice, setNotice] = useState(null)
     const [paymentMethod, setPaymentMethod] = useState('cash')
     const [cashTendered, setCashTendered] = useState('')
+    const [saleMode, setSaleMode] = useState('retail')
+    const [activeShift, setActiveShift] = useState(null)
+    const [showShiftModal, setShowShiftModal] = useState(false)
+    const [shiftAmountInput, setShiftAmountInput] = useState('')
+    const [shiftNotesInput, setShiftNotesInput] = useState('')
+    const [shiftBusy, setShiftBusy] = useState(false)
+    const [creditPaidNow, setCreditPaidNow] = useState('')
     const [splitPayments, setSplitPayments] = useState([
         { method: 'cash', amount: '' },
         { method: 'digital', amount: '' },
@@ -55,6 +67,58 @@ export default function POSBilling() {
     const [fefoSort, setFefoSort] = useState(true)
     const [itemTypeFilter, setItemTypeFilter] = useState('')
     const [substituteModal, setSubstituteModal] = useState(null)
+
+    const loadActiveShift = async () => {
+        try {
+            const { data } = await shiftAPI.getCurrent()
+            setActiveShift(data?.shift || null)
+        } catch {
+            // ignore
+        }
+    }
+
+    useEffect(() => {
+        loadActiveShift()
+    }, [])
+
+    const handleOpenShiftModal = async () => {
+        await loadActiveShift()
+        setShiftAmountInput('')
+        setShiftNotesInput('')
+        setShowShiftModal(true)
+    }
+
+    const handleSubmitShift = async (e) => {
+        e.preventDefault()
+        try {
+            setShiftBusy(true)
+            if (!activeShift) {
+                const { data } = await shiftAPI.open({
+                    openingCash: Number(shiftAmountInput || 0),
+                    notes: shiftNotesInput,
+                })
+                setActiveShift(data?.shift || null)
+                toast.success('Shift opened & opening cash recorded')
+            } else {
+                const { data } = await shiftAPI.close({
+                    actualCash: Number(shiftAmountInput || 0),
+                    notes: shiftNotesInput,
+                })
+                const diff = Number(data?.shift?.difference || 0)
+                setActiveShift(null)
+                toast.success(
+                    diff === 0
+                        ? 'Shift closed — Cash Drawer tallied perfectly!'
+                        : `Shift closed — Difference: ${formatCurrency(diff)}`
+                )
+            }
+            setShowShiftModal(false)
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Could not update shift')
+        } finally {
+            setShiftBusy(false)
+        }
+    }
     const labTestsEnabled = Boolean(settings?.labTestsEnabled)
     const [showHeldModal, setShowHeldModal] = useState(false)
     const [heldBills, setHeldBills] = useState(() => {
@@ -164,25 +228,69 @@ export default function POSBilling() {
             }
             const response = await medicineAPI.getAll(params)
             setMedicines(response.data?.data || [])
+            setHighlightedIdx(0)
             setPagination(response.data?.pagination || { total: 0, totalPages: 1 })
         } catch (err) {
             console.error('Failed to load medicines')
         }
     }
 
+    useEffect(() => {
+        searchInputRef.current?.focus()
+    }, [])
+
+    const focusCartItemQty = (medicineId) => {
+        setTimeout(() => {
+            const el = qtyInputRefs.current[medicineId]
+            if (el) {
+                el.focus()
+                el.select()
+            }
+        }, 35)
+    }
+
     const handleSearchKeyDown = (e) => {
-        if (e.key === 'Enter' && searchTerm.trim()) {
-            const term = searchTerm.trim().toLowerCase()
-            const exactBarcode = medicines.find((m) => (m.barcode || '').toLowerCase() === term)
-            if (exactBarcode) {
+        if (e.key === 'ArrowDown') {
+            if (medicines.length > 0) {
                 e.preventDefault()
-                addToCart(exactBarcode)
+                setHighlightedIdx((prev) => Math.min(medicines.length - 1, prev + 1))
+            }
+            return
+        }
+        if (e.key === 'ArrowUp') {
+            if (medicines.length > 0) {
+                e.preventDefault()
+                setHighlightedIdx((prev) => Math.max(0, prev - 1))
+            }
+            return
+        }
+        if (e.key === 'Enter' && (searchTerm.trim() || medicines.length > 0)) {
+            const term = searchTerm.trim().toLowerCase()
+            const exactBarcode = term
+                ? medicines.find((m) => (m.barcode || '').toLowerCase() === term)
+                : null
+            const targetMed = exactBarcode || medicines[highlightedIdx] || medicines[0]
+            if (targetMed) {
+                e.preventDefault()
+                addToCart(targetMed)
                 setSearchTerm('')
+                setHighlightedIdx(0)
+                if (!exactBarcode) {
+                    focusCartItemQty(targetMed._id)
+                }
             }
         }
     }
 
-    const buildCartItem = (medicine, saleUnit = 'pack', qty = 1) => {
+    const getEffectivePackPrice = (medicine, mode = saleMode) => {
+        const isService = medicine.itemType === 'service'
+        if (!isService && mode === 'wholesale' && settings?.wholesaleEnabled && Number(medicine.wholesalePrice || 0) > 0) {
+            return Number(medicine.wholesalePrice)
+        }
+        return Number(medicine.price || 0)
+    }
+
+    const buildCartItem = (medicine, saleUnit = 'pack', qty = 1, modeOverride = saleMode) => {
         const isService = medicine.itemType === 'service'
         const defaultGst = isService ? 0 : (settings?.defaultGSTRate ?? 18)
         const gstRate = medicine.gstRate !== undefined && medicine.gstRate !== null ? medicine.gstRate : defaultGst
@@ -191,9 +299,10 @@ export default function POSBilling() {
         const isLoose = saleUnit === 'loose' && allowLooseSale
         const packMax = isService ? 99999 : Number(medicine.quantity || 0)
         const maxQty = isLoose ? Math.floor(packMax * unitsPerPack) : packMax
+        const effectivePackPrice = getEffectivePackPrice(medicine, modeOverride)
         const unitPrice = isLoose
-            ? Number((Number(medicine.price) / unitsPerPack).toFixed(2))
-            : Number(medicine.price)
+            ? Number((effectivePackPrice / unitsPerPack).toFixed(2))
+            : effectivePackPrice
 
         return {
             medicineId: medicine._id,
@@ -201,8 +310,11 @@ export default function POSBilling() {
             itemType: isService ? 'service' : 'medicine',
             sampleType: medicine.sampleType || '',
             price: unitPrice,
-            packPrice: Number(medicine.price),
+            packPrice: effectivePackPrice,
+            retailPackPrice: Number(medicine.price || 0),
+            wholesalePackPrice: Number(medicine.wholesalePrice || 0),
             quantity: Math.min(Math.max(1, qty), Math.max(1, maxQty)),
+            freeQuantity: 0,
             gstRate,
             maxQuantity: maxQty,
             packMaxQuantity: packMax,
@@ -436,6 +548,21 @@ export default function POSBilling() {
         return Math.max(0, subtotal - discountAmount + gst)
     }
 
+    const updateFreeQuantity = (medicineId, nextFreeRaw) => {
+        const parsed = Math.max(0, Number.isNaN(Number(nextFreeRaw)) ? 0 : Math.floor(Number(nextFreeRaw)))
+        setCart((prev) =>
+            prev.map((item) => {
+                if (item.medicineId !== medicineId || item.itemType === 'service') return item
+                const maxFree = Math.max(0, Number(item.maxQuantity || 0) - Number(item.quantity || 0))
+                if (parsed > maxFree) {
+                    showMessage('error', `Only ${maxFree} extra free units available in stock for ${item.medicineName}`)
+                    return { ...item, freeQuantity: maxFree }
+                }
+                return { ...item, freeQuantity: parsed }
+            })
+        )
+    }
+
     const handleCheckout = async () => {
         if (cart.length === 0) {
             showMessage('error', 'Cart is empty')
@@ -443,6 +570,21 @@ export default function POSBilling() {
         }
 
         const payableTotal = calculateTotal()
+        if (paymentMethod === 'credit') {
+            if (!settings?.creditKhataEnabled) {
+                showMessage('error', 'Credit / Udhaar billing is disabled in Settings')
+                return
+            }
+            if (!selectedCustomer?._id) {
+                showMessage('error', 'Please select a registered customer/party for Credit (Udhaar) billing')
+                return
+            }
+            const paidVal = Number(creditPaidNow || 0)
+            if (Number.isNaN(paidVal) || paidVal < 0 || paidVal > payableTotal + 0.01) {
+                showMessage('error', 'Advance / Paid amount must be between 0 and Total Payable')
+                return
+            }
+        }
         let normalizedSplitPayload
         if (paymentMethod === 'split') {
             normalizedSplitPayload = splitPayments
@@ -469,12 +611,17 @@ export default function POSBilling() {
                 items: cart.map((item) => ({
                     medicineId: item.medicineId,
                     quantity: item.quantity,
+                    freeQuantity: Number(item.freeQuantity || 0),
                     price: item.price,
                     saleUnit: item.saleUnit || 'pack',
                 })),
                 totalAmount: payableTotal,
                 paymentMethod,
                 ...(normalizedSplitPayload ? { paymentBreakdown: normalizedSplitPayload } : {}),
+                ...(paymentMethod === 'credit' ? { amountPaid: Number(Number(creditPaidNow || 0).toFixed(2)) } : {}),
+                saleMode: settings?.wholesaleEnabled ? saleMode : 'retail',
+                customerGstin: selectedCustomer?.gstin || '',
+                customerDlNumber: selectedCustomer?.drugLicenseNumber || '',
                 discount: getDiscountAmount(calculateSubtotal()),
                 customerId: selectedCustomer?._id,
                 customerName,
@@ -499,7 +646,9 @@ export default function POSBilling() {
             setPrescriptionNumber('')
             setPrescriptionImageUrl('')
             setCashTendered('')
+            setCreditPaidNow('')
             setPaymentMethod('cash')
+            setSaleMode('retail')
             setSplitPayments([
                 { method: 'cash', amount: '' },
                 { method: 'digital', amount: '' },
@@ -543,6 +692,24 @@ export default function POSBilling() {
         }
     }
 
+    const switchSaleMode = (nextMode) => {
+        setSaleMode(nextMode)
+        setCart((prev) =>
+            prev.map((item) => {
+                if (item.itemType === 'service') return item
+                const nextPackPrice =
+                    nextMode === 'wholesale' && Number(item.wholesalePackPrice || 0) > 0
+                        ? Number(item.wholesalePackPrice)
+                        : Number(item.retailPackPrice ?? item.packPrice ?? item.price)
+                const isLoose = item.saleUnit === 'loose' && item.allowLooseSale && item.unitsPerPack > 1
+                const nextPrice = isLoose
+                    ? Number((nextPackPrice / item.unitsPerPack).toFixed(2))
+                    : nextPackPrice
+                return { ...item, packPrice: nextPackPrice, price: nextPrice }
+            })
+        )
+    }
+
     const handleSelectCustomer = (customer) => {
         setSelectedCustomer(customer)
         setCustomerName(customer.name || '')
@@ -551,6 +718,9 @@ export default function POSBilling() {
         setCustomerQuery(customer.name || '')
         setCustomerResults([])
         setShowCustomerForm(false)
+        if (settings?.wholesaleEnabled && customer.customerType === 'wholesale') {
+            switchSaleMode('wholesale')
+        }
     }
 
     const handleClearCustomer = () => {
@@ -688,11 +858,32 @@ export default function POSBilling() {
                     e.preventDefault()
                     handleHoldBill()
                 }
-            } else if (e.key === 'F8') {
+            } else if (e.key === 'F8' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
                 if (cart.length > 0 && !loading && !showPDFOption && !showHeldModal) {
                     e.preventDefault()
                     handleCheckout()
                 }
+            } else if (e.key === 'F9') {
+                if (showPDFOption && lastSale) {
+                    e.preventDefault()
+                    printThermalReceipt(lastSale, settings)
+                }
+            } else if (e.key === 'Escape' && showPDFOption) {
+                e.preventDefault()
+                setShowPDFOption(false)
+                setLastSale(null)
+                setTimeout(() => searchInputRef.current?.focus(), 40)
+            } else if (e.altKey && e.key.toLowerCase() === 'c') {
+                e.preventDefault()
+                customerInputRef.current?.focus()
+                customerInputRef.current?.select()
+            } else if (e.altKey && e.key.toLowerCase() === 'd') {
+                e.preventDefault()
+                discountInputRef.current?.focus()
+                discountInputRef.current?.select()
+            } else if (e.altKey && e.key.toLowerCase() === 'm') {
+                e.preventDefault()
+                paymentSelectRef.current?.focus()
             }
         }
         window.addEventListener('keydown', handleShortcuts)
@@ -711,6 +902,32 @@ export default function POSBilling() {
             <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">
                     <h1 className="section-title text-lg sm:text-xl text-slate-900">POS Billing</h1>
+                    {settings?.wholesaleEnabled && (
+                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                            <button
+                                type="button"
+                                onClick={() => switchSaleMode('retail')}
+                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                                    saleMode !== 'wholesale'
+                                        ? 'bg-white text-slate-900 shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Retail
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => switchSaleMode('wholesale')}
+                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                                    saleMode === 'wholesale'
+                                        ? 'bg-indigo-600 text-white shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Supply (PTR)
+                            </button>
+                        </div>
+                    )}
                     <button
                         type="button"
                         onClick={() => navigate('/sales?today=true')}
@@ -726,7 +943,23 @@ export default function POSBilling() {
                     <span className={`pill text-[10px] ${gstMode === 'inclusive' ? 'bg-teal-50 text-teal-800 border-teal-200' : ''}`}>
                         {gstMode === 'inclusive' ? 'GST: MRP Incl.' : 'GST: Excl.'}
                     </span>
-                    <span className="hidden md:inline-flex pill text-[10px]">F2 Search • F4 Hold • F8 Checkout</span>
+                    <span className="hidden md:inline-flex pill text-[10px]" title="Keyboard Billing: F2 Search, Arrows Pick, Enter Add/Next, Ctrl+Enter or F8 Save, F9 Print, Alt+C/D/M">
+                        F2 Search • ↑↓ Pick • Enter Qty • Ctrl+Enter/F8 Save • F9 Print
+                    </span>
+                    <button
+                        type="button"
+                        onClick={handleOpenShiftModal}
+                        className={`btn-secondary py-1 px-2.5 text-xs ${
+                            activeShift
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 bg-white text-slate-700'
+                        }`}
+                        title="Open / Close Staff Cash Drawer Shift"
+                    >
+                        {activeShift
+                            ? `Shift Open • Exp ${formatCurrency(activeShift.expectedCash || 0)}`
+                            : 'Open Shift'}
+                    </button>
                     <button
                         type="button"
                         onClick={() => setShowHeldModal(true)}
@@ -835,14 +1068,17 @@ export default function POSBilling() {
                                 No active, in-stock medicines match your search.
                             </div>
                         ) : (
-                            medicines.map((med) => {
+                            medicines.map((med, idx) => {
                                 const cartQty = cart.find((c) => c.medicineId === med._id)?.quantity || 0
+                                const isHighlighted = idx === highlightedIdx && Boolean(searchTerm.trim())
                                 return (
                                     <div
                                         key={med._id}
-                                        className={`border rounded-xl p-2.5 flex flex-col justify-between gap-2 transition ${cartQty > 0
-                                                ? 'border-teal-300 bg-teal-50/20'
-                                                : 'border-slate-200 bg-white hover:border-teal-300'
+                                        className={`border rounded-xl p-2.5 flex flex-col justify-between gap-2 transition ${isHighlighted
+                                                ? 'border-teal-500 ring-2 ring-teal-500/40 bg-teal-50/30'
+                                                : cartQty > 0
+                                                    ? 'border-teal-300 bg-teal-50/20'
+                                                    : 'border-slate-200 bg-white hover:border-teal-300'
                                             }`}
                                     >
                                         <div className="space-y-1">
@@ -877,11 +1113,19 @@ export default function POSBilling() {
                                                     ? [med.sampleType && `Sample: ${med.sampleType}`, med.turnaroundTime].filter(Boolean).join(' • ') || med.category || 'Diagnostic'
                                                     : med.genericSalt || med.category || 'General'}
                                             </p>
-                                            <div className="flex items-center justify-between gap-1">
-                                                <p className="font-mono tabular-nums text-sm font-bold text-teal-700">
-                                                    {formatCurrency(med.price)}
-                                                </p>
-                                                <div className="flex items-center gap-1 shrink-0">
+                                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                <div className="flex items-baseline gap-1 min-w-0 whitespace-nowrap">
+                                                    <p className="font-mono tabular-nums text-sm font-bold text-teal-700 whitespace-nowrap">
+                                                        {formatCurrency(getEffectivePackPrice(med))}
+                                                    </p>
+                                                    {med.itemType !== 'service' && (
+                                                        <span className="text-[10px] font-semibold text-slate-500 whitespace-nowrap">
+                                                            / {med.packType || 'Strip'}
+                                                            {Number(med.unitsPerPack || 1) > 1 ? ` (${med.unitsPerPack})` : ''}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-1">
                                                     {med.itemType !== 'service' && med.allowLooseSale && Number(med.unitsPerPack || 1) > 1 && (
                                                         <span className="pill bg-teal-50 text-teal-700 text-[10px]" title={`1 ${med.packType || 'Strip'} = ${med.unitsPerPack} units`}>
                                                             {formatCurrency(Number(med.price) / Number(med.unitsPerPack))}/tab
@@ -914,7 +1158,15 @@ export default function POSBilling() {
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
-                                                    <span>Stock: <strong className={med.reorderLevel !== undefined && med.quantity <= med.reorderLevel ? 'text-amber-600' : 'text-slate-700'}>{med.quantity}</strong></span>
+                                                    <span title={Number(med.unitsPerPack || 1) > 1 ? `1 ${med.packType || 'Strip'} = ${med.unitsPerPack} units` : undefined}>
+                                                        Stock:{' '}
+                                                        <strong className={med.reorderLevel !== undefined && med.quantity <= med.reorderLevel ? 'text-amber-600' : 'text-slate-700'}>
+                                                            {med.quantity}
+                                                        </strong>{' '}
+                                                        <span className="text-[10px] text-slate-500">
+                                                            {med.packType || 'Strip'}
+                                                        </span>
+                                                    </span>
                                                     {med.batchNumber && (
                                                         <span className="font-mono text-[10px] text-slate-600 truncate" title={`Batch ${med.batchNumber}`}>
                                                             B:{med.batchNumber}
@@ -929,7 +1181,11 @@ export default function POSBilling() {
                                             onClick={() => addToCart(med)}
                                             className="btn-primary py-1.5 w-full"
                                         >
-                                            {cartQty > 0 ? `+ Add to Cart (${cartQty} in cart)` : '+ Add to Cart'}
+                                            {med.itemType === 'service'
+                                                ? cartQty > 0 ? `+ Add Test (${cartQty} in cart)` : '+ Add Test'
+                                                : cartQty > 0
+                                                    ? `+ Add 1 ${med.packType || 'Strip'} (${cartQty} in cart)`
+                                                    : `+ Add 1 ${med.packType || 'Strip'}${Number(med.unitsPerPack || 1) > 1 ? ` (${med.unitsPerPack} units)` : ''}`}
                                         </button>
                                     </div>
                                 )
@@ -972,8 +1228,9 @@ export default function POSBilling() {
 
                         <div className="relative">
                             <input
+                                ref={customerInputRef}
                                 type="text"
-                                placeholder="Search by name, email, or phone"
+                                placeholder="Customer name, email, or phone (Alt+C)"
                                 value={customerQuery}
                                 onChange={(e) => setCustomerQuery(e.target.value)}
                                 className="input-field"
@@ -1184,7 +1441,14 @@ export default function POSBilling() {
                                                         {item.medicineName}
                                                     </p>
                                                     <p className="font-mono text-[11px] text-slate-500 truncate">
-                                                        {formatCurrency(item.price)} × {item.quantity} • GST {item.gstRate}%
+                                                        {formatCurrency(item.price)} × {item.quantity}{' '}
+                                                        {item.itemType === 'service'
+                                                            ? 'Test'
+                                                            : item.saleUnit === 'loose'
+                                                                ? 'Tab'
+                                                                : `${item.packType || 'Strip'}${item.unitsPerPack > 1 ? ` (${item.unitsPerPack})` : ''}`}
+                                                        {Number(item.freeQuantity || 0) > 0 ? ` + ${item.freeQuantity} Free` : ''}{' '}
+                                                        • GST {item.gstRate}%
                                                         {item.batchNumber ? ` • B:${item.batchNumber}` : ''}
                                                     </p>
                                                 </div>
@@ -1207,11 +1471,28 @@ export default function POSBilling() {
                                                     -
                                                 </button>
                                                 <input
+                                                    ref={(el) => {
+                                                        if (el) qtyInputRefs.current[item.medicineId] = el
+                                                        else delete qtyInputRefs.current[item.medicineId]
+                                                    }}
                                                     type="number"
                                                     min="1"
                                                     value={item.quantity}
+                                                    onFocus={(e) => e.target.select()}
                                                     onChange={(e) => updateQuantity(item.medicineId, parseInt(e.target.value, 10))}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault()
+                                                            searchInputRef.current?.focus()
+                                                            searchInputRef.current?.select()
+                                                        } else if (e.key === 'Delete') {
+                                                            e.preventDefault()
+                                                            removeFromCart(item.medicineId)
+                                                            searchInputRef.current?.focus()
+                                                        }
+                                                    }}
                                                     className="input-field w-12 text-center py-0.5 text-xs font-mono"
+                                                    title="Type Qty & press Enter for next medicine"
                                                 />
                                                 <button
                                                     type="button"
@@ -1220,7 +1501,7 @@ export default function POSBilling() {
                                                 >
                                                     +
                                                 </button>
-                                                {item.allowLooseSale && item.unitsPerPack > 1 && (
+                                                {item.allowLooseSale && item.unitsPerPack > 1 ? (
                                                     <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 ml-1">
                                                         <button
                                                             type="button"
@@ -1245,6 +1526,26 @@ export default function POSBilling() {
                                                             Tab
                                                         </button>
                                                     </div>
+                                                ) : (
+                                                    item.itemType !== 'service' && (
+                                                        <span className="pill text-[10px] ml-1">
+                                                            {item.packType || 'Strip'}
+                                                            {item.unitsPerPack > 1 ? ` (${item.unitsPerPack})` : ''}
+                                                        </span>
+                                                    )
+                                                )}
+                                                {(saleMode === 'wholesale' || settings?.purchaseSchemeEnabled) && item.itemType !== 'service' && (
+                                                    <label className="inline-flex items-center gap-1 ml-1 text-[10px] font-semibold text-emerald-700" title="Scheme Free Qty (e.g. 10+1 Free)">
+                                                        <span>+Free</span>
+                                                        <input
+                                                            type="number"
+                                                            min="0"
+                                                            value={item.freeQuantity || 0}
+                                                            onFocus={(e) => e.target.select()}
+                                                            onChange={(e) => updateFreeQuantity(item.medicineId, e.target.value)}
+                                                            className="input-field w-11 text-center py-0.5 text-[11px] font-mono bg-emerald-50/40 border-emerald-200"
+                                                        />
+                                                    </label>
                                                 )}
                                             </div>
                                             <span className="font-mono tabular-nums text-xs font-semibold text-slate-900">
@@ -1320,6 +1621,7 @@ export default function POSBilling() {
                                         </div>
                                     </div>
                                     <input
+                                        ref={discountInputRef}
                                         type="number"
                                         min="0"
                                         max={discountType === 'percent' ? 100 : subtotal || undefined}
@@ -1337,8 +1639,9 @@ export default function POSBilling() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="field-label mb-1">Payment</label>
+                                    <label className="field-label mb-1">Payment (Alt+M)</label>
                                     <select
+                                        ref={paymentSelectRef}
                                         value={paymentMethod}
                                         onChange={(e) => {
                                             setPaymentMethod(e.target.value)
@@ -1351,9 +1654,53 @@ export default function POSBilling() {
                                         <option value="digital">Digital</option>
                                         <option value="cheque">Cheque</option>
                                         <option value="split">Split (Cash + UPI/Card)</option>
+                                        {settings?.creditKhataEnabled && (
+                                            <option value="credit">Credit / Udhaar</option>
+                                        )}
                                     </select>
                                 </div>
                             </div>
+                            {paymentMethod === 'credit' && total > 0 && (
+                                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 space-y-2">
+                                    <div className="flex items-center justify-between text-[11px]">
+                                        <span className="font-bold uppercase tracking-wider text-amber-800">
+                                            Credit / Udhaar Billing
+                                        </span>
+                                        {selectedCustomer?._id ? (
+                                            <span className="font-semibold text-teal-700 truncate max-w-[150px]">
+                                                {selectedCustomer.name}
+                                            </span>
+                                        ) : (
+                                            <span className="font-semibold text-rose-600">
+                                                Select customer above!
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2 items-end">
+                                        <div>
+                                            <label className="field-label mb-1">Paid Now (Advance)</label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                max={total}
+                                                step="0.01"
+                                                placeholder="0.00"
+                                                value={creditPaidNow}
+                                                onChange={(e) => setCreditPaidNow(e.target.value)}
+                                                className="input-field font-mono bg-white"
+                                            />
+                                        </div>
+                                        <div className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-right">
+                                            <p className="text-[10px] font-semibold uppercase text-slate-400">
+                                                Udhaar Due
+                                            </p>
+                                            <p className="font-mono tabular-nums text-xs font-bold text-rose-600">
+                                                {formatCurrency(Math.max(0, total - Number(creditPaidNow || 0)))}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                             {paymentMethod === 'split' && total > 0 && (
                                 <div className="rounded-lg border border-teal-200 bg-teal-50/40 p-2.5 space-y-2">
                                     <div className="flex items-center justify-between">
@@ -1566,7 +1913,7 @@ export default function POSBilling() {
                                     onClick={() => printThermalReceipt(lastSale, settings)}
                                     className="btn-dark w-full"
                                 >
-                                    Print Receipt (80mm)
+                                    Print Receipt (80mm) [F9]
                                 </button>
                                 <button type="button" onClick={handleDownloadPDF} className="btn-primary w-full">
                                     Download PDF Invoice
@@ -1762,6 +2109,106 @@ export default function POSBilling() {
                         )}
                     </div>
                 )}
+            </Modal>
+
+            <Modal
+                open={showShiftModal}
+                onClose={() => setShowShiftModal(false)}
+                title={activeShift ? 'Close Shift & Cash Drawer Tally' : 'Start Staff Shift (Opening Cash)'}
+                maxWidth="max-w-md"
+            >
+                <form onSubmit={handleSubmitShift} className="space-y-3 text-xs">
+                    {activeShift ? (
+                        <>
+                            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
+                                <div>
+                                    <p className="text-[10px] uppercase text-slate-400 font-bold">Opening Cash</p>
+                                    <p className="font-mono font-bold text-slate-900">{formatCurrency(activeShift.openingCash)}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] uppercase text-slate-400 font-bold">Cash Sales ({activeShift.totalBills || 0} bills)</p>
+                                    <p className="font-mono font-bold text-emerald-700">+{formatCurrency(activeShift.cashSales || 0)}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] uppercase text-slate-400 font-bold">UPI / Digital</p>
+                                    <p className="font-mono font-semibold text-slate-700">{formatCurrency(activeShift.digitalSales || 0)}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] uppercase text-slate-400 font-bold">Card Sales</p>
+                                    <p className="font-mono font-semibold text-slate-700">{formatCurrency(activeShift.cardSales || 0)}</p>
+                                </div>
+                                <div className="col-span-2 pt-2 border-t border-slate-200 flex items-center justify-between">
+                                    <span className="font-bold text-slate-700">Expected Cash in Drawer</span>
+                                    <span className="font-mono text-sm font-extrabold text-teal-800">
+                                        {formatCurrency(activeShift.expectedCash || 0)}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="space-y-1">
+                                <label className="field-label">Actual Physical Cash Counted *</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    required
+                                    placeholder="Enter counted drawer cash"
+                                    value={shiftAmountInput}
+                                    onChange={(e) => setShiftAmountInput(e.target.value)}
+                                    className="input-field font-mono"
+                                    autoFocus
+                                />
+                                {shiftAmountInput !== '' && (
+                                    <p
+                                        className={`text-[11px] font-semibold ${
+                                            Number(shiftAmountInput) - Number(activeShift.expectedCash || 0) === 0
+                                                ? 'text-emerald-700'
+                                                : 'text-amber-700'
+                                        }`}
+                                    >
+                                        Difference:{' '}
+                                        {formatCurrency(Number(shiftAmountInput) - Number(activeShift.expectedCash || 0))}
+                                    </p>
+                                )}
+                            </div>
+                        </>
+                    ) : (
+                        <div className="space-y-1">
+                            <label className="field-label">Opening Cash in Drawer *</label>
+                            <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                required
+                                placeholder="e.g. 2000"
+                                value={shiftAmountInput}
+                                onChange={(e) => setShiftAmountInput(e.target.value)}
+                                className="input-field font-mono"
+                                autoFocus
+                            />
+                        </div>
+                    )}
+
+                    <div className="space-y-1">
+                        <label className="field-label">Notes (Optional)</label>
+                        <input
+                            type="text"
+                            placeholder="Shift handover note..."
+                            value={shiftNotesInput}
+                            onChange={(e) => setShiftNotesInput(e.target.value)}
+                            className="input-field"
+                        />
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" onClick={() => setShowShiftModal(false)} className="btn-secondary">
+                            Cancel
+                        </button>
+                        <button type="submit" disabled={shiftBusy} className="btn-primary">
+                            {shiftBusy ? 'Saving...' : activeShift ? 'Close Shift & Save Tally' : 'Start Shift'}
+                        </button>
+                    </div>
+                </form>
             </Modal>
         </div>
     )

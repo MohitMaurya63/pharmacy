@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { medicineAPI, purchaseAPI, supplierAPI, resolveMediaUrl } from '../services/api'
 import { formatCurrency } from '../utils/format'
+import { exportToCSV } from '../utils/csvExport'
 import { useSettings } from '../context/SettingsContext'
 import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGrid'
 import Modal from '../components/common/Modal'
+import ActionIcons from '../components/common/ActionIcons'
 import ImageUploadField from '../components/common/ImageUploadField'
 import { PageSkeleton } from '../components/common/Skeleton'
 
@@ -17,7 +19,10 @@ const createEmptyItem = (defaultGst = 18) => ({
     category: '',
     batchNumber: '',
     expiryDate: '',
+    purchaseUnit: 'Strip',
+    packsPerPurchaseUnit: 1,
     quantity: 1,
+    freeQuantity: 0,
     price: '',
     gstRate: defaultGst,
 })
@@ -148,8 +153,11 @@ export default function Purchases() {
                 if (med) {
                     current.medicineName = med.name
                     current.batchNumber = med.batchNumber
+                    current.expiryDate = med.expiryDate ? new Date(med.expiryDate).toISOString().slice(0, 10) : ''
+                    current.purchaseUnit = med.packType || 'Strip'
+                    current.packsPerPurchaseUnit = 1
                     current.category = med.category
-                    current.price = med.price
+                    current.price = med.purchasePrice || med.price
                     current.gstRate = med.gstRate ?? settings?.defaultGSTRate ?? 18
                 }
             }
@@ -173,10 +181,19 @@ export default function Purchases() {
         }))
     }
 
-    const computedTotal = poForm.items.reduce(
-        (sum, item) => sum + Number(item.quantity || 0) * Number(item.price || 0),
-        0
-    )
+    const computedTotalGst = settings?.purchaseSchemeEnabled
+        ? poForm.items.reduce((sum, item) => {
+              const base = Number(item.quantity || 0) * Number(item.price || 0)
+              const gst = Number(item.gstRate ?? 0)
+              return sum + (base * gst) / 100
+          }, 0)
+        : 0
+
+    const computedTotal = poForm.items.reduce((sum, item) => {
+        const base = Number(item.quantity || 0) * Number(item.price || 0)
+        const gstAmt = settings?.purchaseSchemeEnabled ? (base * Number(item.gstRate ?? 0)) / 100 : 0
+        return sum + base + gstAmt
+    }, 0)
 
     const handleCreatePO = async (e) => {
         e.preventDefault()
@@ -206,8 +223,13 @@ export default function Purchases() {
                             medicineId: item.medicineId,
                             medicineName: item.medicineName,
                             batchNumber: item.batchNumber,
+                            expiryDate: item.expiryDate || undefined,
+                            purchaseUnit: item.purchaseUnit || 'Strip',
+                            packsPerPurchaseUnit: Math.max(1, Number(item.packsPerPurchaseUnit || 1)),
                             quantity: Number(item.quantity),
+                            freeQuantity: settings?.purchaseSchemeEnabled ? Number(item.freeQuantity || 0) : 0,
                             price: Number(item.price),
+                            gstRate: settings?.purchaseSchemeEnabled ? Number(item.gstRate ?? settings?.defaultGSTRate ?? 0) : 0,
                         }
                         : {
                             medicineName: item.medicineName,
@@ -215,6 +237,7 @@ export default function Purchases() {
                             batchNumber: item.batchNumber,
                             expiryDate: item.expiryDate,
                             quantity: Number(item.quantity),
+                            freeQuantity: settings?.purchaseSchemeEnabled ? Number(item.freeQuantity || 0) : 0,
                             price: Number(item.price),
                             gstRate: Number(item.gstRate ?? settings?.defaultGSTRate ?? 18),
                         }
@@ -338,6 +361,13 @@ export default function Purchases() {
         })
     }
 
+    const [showBillImportModal, setShowBillImportModal] = useState(false)
+    const [billImportSupplier, setBillImportSupplier] = useState('')
+    const [billImportStatus, setBillImportStatus] = useState('received')
+    const [billImportRows, setBillImportRows] = useState([])
+    const [billImportFileName, setBillImportFileName] = useState('')
+    const [billImporting, setBillImporting] = useState(false)
+
     const handleSavePurchase = async () => {
         try {
             setError(null)
@@ -358,6 +388,197 @@ export default function Purchases() {
         }
     }
 
+    const parseCSVLine = (line) => {
+        const result = []
+        let current = ''
+        let inQuotes = false
+        for (let i = 0; i < line.length; i += 1) {
+            const ch = line[i]
+            if (ch === '"') {
+                if (inQuotes && line[i + 1] === '"') {
+                    current += '"'
+                    i += 1
+                } else {
+                    inQuotes = !inQuotes
+                }
+            } else if (ch === ',' && !inQuotes) {
+                result.push(current.trim())
+                current = ''
+            } else {
+                current += ch
+            }
+        }
+        result.push(current.trim())
+        return result
+    }
+
+    const handleDownloadSampleBillCSV = () => {
+        exportToCSV(
+            'supplier-purchase-bill-sample.csv',
+            ['Medicine Name', 'Category', 'Batch Number', 'Expiry Date', 'Qty', 'Free Qty', 'Purchase Rate', 'GST %'],
+            [
+                ['Dolo 650mg Tablet', 'Pain & Fever', 'DL650-27A', '2027-12-31', 10, 1, 22.5, 12],
+                ['Pan-D Capsule PR', 'Antacids & Gastro', 'PAND-27B', '2028-06-30', 20, 2, 130, 18],
+            ]
+        )
+    }
+
+    const handleBillCSVChange = async (e) => {
+        const file = e.target.files?.[0]
+        if (!file) return
+        setBillImportFileName(file.name)
+        try {
+            const text = await file.text()
+            const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
+            if (lines.length < 2) {
+                toast.error('CSV must include header row and at least one medicine row')
+                setBillImportRows([])
+                return
+            }
+            const normalizeExpiry = (raw) => {
+                const v = String(raw || '').trim()
+                if (!v) return ''
+                if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v
+                const mmYyyy = v.match(/^(\d{1,2})[\/\-](\d{4})$/)
+                if (mmYyyy) {
+                    const m = Number(mmYyyy[1])
+                    const y = Number(mmYyyy[2])
+                    if (m >= 1 && m <= 12) {
+                        const lastDay = new Date(y, m, 0).getDate()
+                        return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+                    }
+                }
+                const mmYy = v.match(/^(\d{1,2})[\/\-](\d{2})$/)
+                if (mmYy) {
+                    const m = Number(mmYy[1])
+                    const y = 2000 + Number(mmYy[2])
+                    if (m >= 1 && m <= 12) {
+                        const lastDay = new Date(y, m, 0).getDate()
+                        return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+                    }
+                }
+                return v
+            }
+            const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''))
+            const mapped = lines.slice(1).map((line) => {
+                const cols = parseCSVLine(line)
+                const get = (...keys) => {
+                    for (const key of keys) {
+                        const idx = headers.indexOf(key)
+                        if (idx !== -1 && cols[idx] !== undefined) return cols[idx]
+                    }
+                    return ''
+                }
+                return {
+                    medicineName: get('medicinename', 'name', 'itemname', 'productname', 'product', 'particulars', 'item'),
+                    category: get('category', 'group', 'itemgroup') || 'General',
+                    batchNumber: get('batchnumber', 'batch', 'batchno'),
+                    expiryDate: normalizeExpiry(get('expirydate', 'expdate', 'expirydt', 'expiry', 'exp')),
+                    quantity: Number(get('qty', 'quantity', 'clstock', 'closingstock', 'stock', 'balqty') || 1),
+                    freeQuantity: Number(get('freeqty', 'free', 'freequantity', 'schqty') || 0),
+                    price: Number(get('purchaserate', 'purchaseprice', 'prate', 'purrate', 'netrate', 'rate', 'price', 'cost') || 0),
+                    gstRate: Number(get('gst', 'gstrate', 'gstpercent', 'igst', 'tax', 'taxpercent') || (settings?.defaultGSTRate ?? 12)),
+                }
+            }).filter((r) => r.medicineName && r.batchNumber && r.quantity > 0)
+            setBillImportRows(mapped)
+        } catch {
+            toast.error('Could not read CSV file')
+            setBillImportRows([])
+        }
+        e.target.value = ''
+    }
+
+    const handleBillCSVImport = async (e) => {
+        e.preventDefault()
+        if (!billImportSupplier) {
+            toast.error('Please select a supplier')
+            return
+        }
+        if (billImportRows.length === 0) {
+            toast.error('Please upload a valid supplier bill CSV')
+            return
+        }
+        try {
+            setBillImporting(true)
+            await purchaseAPI.create({
+                supplier: billImportSupplier,
+                status: billImportStatus,
+                notes: `Imported from ${billImportFileName}`,
+                medicines: billImportRows,
+            })
+            toast.success(`Imported ${billImportRows.length} items into Purchase Order`)
+            setShowBillImportModal(false)
+            setBillImportRows([])
+            setBillImportFileName('')
+            await fetchPurchases()
+            await fetchMedicines()
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to import supplier bill')
+        } finally {
+            setBillImporting(false)
+        }
+    }
+
+    const [showReorderModal, setShowReorderModal] = useState(false)
+    const [reorderLoading, setReorderLoading] = useState(false)
+    const [reorderGroups, setReorderGroups] = useState([])
+    const [generatingSupplierId, setGeneratingSupplierId] = useState('')
+
+    const openSmartReorderModal = async () => {
+        setShowReorderModal(true)
+        try {
+            setReorderLoading(true)
+            const { data } = await purchaseAPI.getReorderSuggestions()
+            setReorderGroups(Array.isArray(data?.groups) ? data.groups : [])
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to load reorder suggestions')
+            setReorderGroups([])
+        } finally {
+            setReorderLoading(false)
+        }
+    }
+
+    const handleReorderQtyChange = (supplierId, medicineId, nextQty) => {
+        const parsed = Math.max(1, Number(nextQty || 1))
+        setReorderGroups((prev) =>
+            prev.map((g) => {
+                if (g.supplierId !== supplierId) return g
+                const nextItems = g.items.map((it) =>
+                    it.medicineId === medicineId ? { ...it, suggestedQty: parsed } : it
+                )
+                const nextEst = nextItems.reduce((s, it) => s + it.suggestedQty * it.unitCost, 0)
+                return { ...g, items: nextItems, estimatedCost: Number(nextEst.toFixed(2)) }
+            })
+        )
+    }
+
+    const handleGenerateReorderPO = async (group) => {
+        try {
+            setGeneratingSupplierId(group.supplierId)
+            await purchaseAPI.create({
+                supplier: group.supplierId,
+                status: 'pending',
+                notes: 'Auto-generated via Smart Reorder',
+                medicines: group.items.map((it) => ({
+                    medicineId: it.medicineId,
+                    medicineName: it.medicineName,
+                    batchNumber: it.batchNumber,
+                    quantity: Number(it.suggestedQty || 1),
+                    freeQuantity: 0,
+                    price: Number(it.unitCost || 0),
+                    gstRate: settings?.purchaseSchemeEnabled ? Number(it.gstRate ?? 12) : 0,
+                })),
+            })
+            toast.success(`PO created for ${group.supplierName} (${group.items.length} items)`)
+            setReorderGroups((prev) => prev.filter((g) => g.supplierId !== group.supplierId))
+            await fetchPurchases()
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to generate PO')
+        } finally {
+            setGeneratingSupplierId('')
+        }
+    }
+
     if (loading && purchases.length === 0) {
         return <PageSkeleton stats={4} rows={6} />
     }
@@ -371,16 +592,41 @@ export default function Purchases() {
                         Create purchase orders, track incoming stock, and update inventory on receipt.
                     </p>
                 </div>
-                <button
-                    type="button"
-                    onClick={() => {
-                        setModalError('')
-                        setShowForm(true)
-                    }}
-                    className="btn-primary shrink-0 self-start sm:self-auto"
-                >
-                    + New Purchase Order
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                    <button
+                        type="button"
+                        onClick={openSmartReorderModal}
+                        className="btn-secondary border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1.5"
+                    >
+                        {ActionIcons.adjust}
+                        <span>Smart Reorder</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setBillImportSupplier(suppliers[0]?._id || '')
+                            setBillImportStatus('received')
+                            setBillImportRows([])
+                            setBillImportFileName('')
+                            setShowBillImportModal(true)
+                        }}
+                        className="btn-secondary inline-flex items-center gap-1.5"
+                    >
+                        {ActionIcons.upload}
+                        <span>Import Bill CSV</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setModalError('')
+                            setShowForm(true)
+                        }}
+                        className="btn-primary inline-flex items-center gap-1.5"
+                    >
+                        {ActionIcons.plus}
+                        <span>New Purchase Order</span>
+                    </button>
+                </div>
             </div>
 
             {error && (
@@ -454,9 +700,16 @@ export default function Purchases() {
                 eyebrow="Procurement"
                 title="Create Purchase Order"
                 headerRight={
-                    <span className="pill bg-teal-50 text-teal-700 font-mono">
-                        Total: {formatCurrency(computedTotal)}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                        {settings?.purchaseSchemeEnabled && computedTotalGst > 0 && (
+                            <span className="pill bg-sky-50 text-sky-700 font-mono">
+                                ITC GST: {formatCurrency(computedTotalGst)}
+                            </span>
+                        )}
+                        <span className="pill bg-teal-50 text-teal-700 font-mono">
+                            Total: {formatCurrency(computedTotal)}
+                        </span>
+                    </div>
                 }
             >
                 {modalError && (
@@ -578,6 +831,69 @@ export default function Purchases() {
                                             className="input-field"
                                             required
                                         />
+                                        <input
+                                            type="text"
+                                            placeholder="Batch Number *"
+                                            title="Batch Number for this purchase line"
+                                            value={item.batchNumber}
+                                            onChange={(e) => handleItemChange(idx, 'batchNumber', e.target.value)}
+                                            className="input-field font-mono"
+                                            required
+                                        />
+                                        <input
+                                            type="date"
+                                            title="Expiry Date for this batch"
+                                            value={item.expiryDate || ''}
+                                            onChange={(e) => handleItemChange(idx, 'expiryDate', e.target.value)}
+                                            className="input-field"
+                                            required
+                                        />
+                                        <div className="flex gap-1.5">
+                                            <select
+                                                value={item.purchaseUnit || 'Strip'}
+                                                onChange={(e) => handleItemChange(idx, 'purchaseUnit', e.target.value)}
+                                                className="input-field flex-1"
+                                                title="Purchase Unit"
+                                            >
+                                                <option value="Strip">Strip</option>
+                                                <option value="Box">Box</option>
+                                                <option value="Bottle">Bottle</option>
+                                                <option value="Vial">Vial</option>
+                                            </select>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                placeholder="Packs/Unit"
+                                                title="Strips/Packs per Box (1 for Strip)"
+                                                value={item.packsPerPurchaseUnit || 1}
+                                                onChange={(e) => handleItemChange(idx, 'packsPerPurchaseUnit', e.target.value)}
+                                                className="input-field w-20 font-mono"
+                                            />
+                                        </div>
+                                        {settings?.purchaseSchemeEnabled && (
+                                            <>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    placeholder="Free Qty (+)"
+                                                    title="Scheme Free Qty (e.g. 10+1)"
+                                                    value={item.freeQuantity}
+                                                    onChange={(e) => handleItemChange(idx, 'freeQuantity', e.target.value)}
+                                                    className="input-field font-mono"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    step="0.01"
+                                                    placeholder="GST %"
+                                                    title="Purchase GST % (ITC)"
+                                                    value={item.gstRate}
+                                                    onChange={(e) => handleItemChange(idx, 'gstRate', e.target.value)}
+                                                    className="input-field font-mono"
+                                                />
+                                            </>
+                                        )}
                                     </div>
                                 ) : (
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -631,6 +947,30 @@ export default function Purchases() {
                                             className="input-field"
                                             required
                                         />
+                                        {settings?.purchaseSchemeEnabled && (
+                                            <>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    placeholder="Free Qty (+)"
+                                                    title="Scheme Free Qty (e.g. 10+1)"
+                                                    value={item.freeQuantity}
+                                                    onChange={(e) => handleItemChange(idx, 'freeQuantity', e.target.value)}
+                                                    className="input-field font-mono"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    step="0.01"
+                                                    placeholder="GST %"
+                                                    title="Purchase GST % (ITC)"
+                                                    value={item.gstRate}
+                                                    onChange={(e) => handleItemChange(idx, 'gstRate', e.target.value)}
+                                                    className="input-field font-mono"
+                                                />
+                                            </>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -742,9 +1082,9 @@ export default function Purchases() {
                     />
                 </div>
 
-                <div className="hidden lg:block overflow-x-auto">
+                <div className="hidden lg:block overflow-x-auto max-h-[68vh]">
                     <table className="w-full">
-                        <thead>
+                        <thead className="table-head-sticky">
                             <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                                 <th className="text-left py-2.5 px-3">PO Number</th>
                                 <th className="text-left py-2.5 px-3">Supplier</th>
@@ -822,37 +1162,45 @@ export default function Purchases() {
                                             {new Date(purchase.createdAt).toLocaleDateString()}
                                         </td>
                                         <td className="text-center py-2.5 px-3 whitespace-nowrap">
-                                            <div className="inline-flex items-center gap-3">
+                                            <div className="inline-flex items-center gap-1.5">
                                                 <button
                                                     type="button"
                                                     onClick={() => handleViewPurchase(purchase)}
-                                                    className="text-slate-600 hover:text-slate-900 text-xs font-semibold"
+                                                    title="View Purchase Bill"
+                                                    aria-label="View Purchase Bill"
+                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                 >
-                                                    View
+                                                    {ActionIcons.eye}
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleEditPurchase(purchase)}
-                                                    className="text-teal-700 hover:text-teal-900 text-xs font-semibold"
+                                                    title="Edit Purchase Bill"
+                                                    aria-label="Edit Purchase Bill"
+                                                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 hover:bg-teal-100"
                                                 >
-                                                    Edit
+                                                    {ActionIcons.edit}
                                                 </button>
                                                 {purchase.status !== 'cancelled' && (purchase.paymentStatus || 'unpaid') !== 'paid' && (
                                                     <button
                                                         type="button"
                                                         onClick={() => openPaymentModal(purchase)}
-                                                        className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold"
+                                                        title="Record Supplier Payment"
+                                                        aria-label="Record Supplier Payment"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100"
                                                     >
-                                                        Pay
+                                                        {ActionIcons.pay}
                                                     </button>
                                                 )}
                                                 {purchase.status !== 'received' && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDeletePurchase(purchase)}
-                                                        className="text-rose-600 hover:text-rose-800 text-xs font-semibold"
+                                                        title="Delete Purchase"
+                                                        aria-label="Delete Purchase"
+                                                        className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100"
                                                     >
-                                                        Delete
+                                                        {ActionIcons.trash}
                                                     </button>
                                                 )}
                                             </div>
@@ -889,28 +1237,31 @@ export default function Purchases() {
                                     <option value="cancelled">Cancelled</option>
                                 </select>
                             </div>
-                            <div className="flex justify-end gap-3 pt-2 border-t border-slate-100 text-xs">
+                            <div className="flex justify-end gap-1.5 pt-2 border-t border-slate-100 text-xs">
                                 <button
                                     type="button"
                                     onClick={() => handleViewPurchase(purchase)}
-                                    className="text-slate-600 hover:text-slate-900 font-semibold"
+                                    title="View Purchase"
+                                    className="p-1.5 rounded-md border border-slate-200 text-slate-700"
                                 >
-                                    View
+                                    {ActionIcons.eye}
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => handleEditPurchase(purchase)}
-                                    className="text-teal-700 hover:text-teal-900 font-semibold"
+                                    title="Edit Purchase"
+                                    className="p-1.5 rounded-md border border-teal-200 text-teal-700"
                                 >
-                                    Edit
+                                    {ActionIcons.edit}
                                 </button>
                                 {purchase.status !== 'received' && (
                                     <button
                                         type="button"
                                         onClick={() => handleDeletePurchase(purchase)}
-                                        className="text-rose-600 hover:text-rose-800 font-semibold"
+                                        title="Delete Purchase"
+                                        className="p-1.5 rounded-md border border-rose-200 text-rose-600"
                                     >
-                                        Delete
+                                        {ActionIcons.trash}
                                     </button>
                                 )}
                             </div>
@@ -1075,9 +1426,21 @@ export default function Purchases() {
                                                         </div>
                                                     </td>
                                                     <td className="py-2.5 px-3 font-mono text-xs">{item.batchNumber || '-'}</td>
-                                                    <td className="py-2.5 px-3 text-right font-mono">{item.quantity}</td>
+                                                    <td className="py-2.5 px-3 text-right font-mono">
+                                                        {item.quantity}
+                                                        {Number(item.freeQuantity || 0) > 0 && (
+                                                            <span className="block text-[10px] text-emerald-700 font-semibold">
+                                                                +{item.freeQuantity} free
+                                                            </span>
+                                                        )}
+                                                    </td>
                                                     <td className="py-2.5 px-3 text-right font-mono">
                                                         {formatCurrency(item.price)}
+                                                        {Number(item.gstRate || 0) > 0 && (
+                                                            <span className="block text-[10px] text-slate-400">
+                                                                GST {item.gstRate}%
+                                                            </span>
+                                                        )}
                                                     </td>
                                                     <td className="py-2.5 px-3 text-right font-mono font-semibold">
                                                         {formatCurrency(item.subtotal)}
@@ -1305,6 +1668,188 @@ export default function Purchases() {
                             </button>
                         </div>
                     </form>
+                )}
+            </Modal>
+
+            <Modal
+                open={showBillImportModal}
+                onClose={() => setShowBillImportModal(false)}
+                subtitle="Marg-Style 1-Click Distributor Bill Upload"
+                title="Import Supplier Bill (CSV)"
+                maxWidth="max-w-lg"
+            >
+                <form onSubmit={handleBillCSVImport} className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                        <span className="text-slate-600">
+                            Expiry Date: <span className="font-mono font-semibold">YYYY-MM-DD</span>. Includes Free Qty &amp; GST.
+                        </span>
+                        <button
+                            type="button"
+                            onClick={handleDownloadSampleBillCSV}
+                            className="text-teal-700 font-semibold hover:underline shrink-0"
+                        >
+                            Sample Bill CSV
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label className="field-label mb-1">Supplier *</label>
+                            <select
+                                value={billImportSupplier}
+                                onChange={(e) => setBillImportSupplier(e.target.value)}
+                                className="input-field"
+                                required
+                            >
+                                <option value="">Select Supplier</option>
+                                {suppliers.map((sup) => (
+                                    <option key={sup._id} value={sup._id}>
+                                        {sup.supplierName}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="field-label mb-1">Stock Action</label>
+                            <select
+                                value={billImportStatus}
+                                onChange={(e) => setBillImportStatus(e.target.value)}
+                                className="input-field"
+                            >
+                                <option value="received">Receive &amp; Add Stock Now</option>
+                                <option value="pending">Save as Pending PO</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="field-label mb-1.5">Select Supplier Bill CSV *</label>
+                        <input
+                            type="file"
+                            accept=".csv,text/csv"
+                            onChange={handleBillCSVChange}
+                            className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100 cursor-pointer"
+                        />
+                        {billImportFileName && (
+                            <p className="text-xs text-slate-500 mt-1.5">
+                                Loaded <span className="font-semibold">{billImportFileName}</span> —{' '}
+                                <span className="font-mono font-semibold text-teal-700">{billImportRows.length}</span> valid items ready
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" onClick={() => setShowBillImportModal(false)} className="btn-secondary">
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={billImporting || billImportRows.length === 0 || !billImportSupplier}
+                            className="btn-primary"
+                        >
+                            {billImporting ? 'Importing...' : `Import ${billImportRows.length || ''} Items`}
+                        </button>
+                    </div>
+                </form>
+            </Modal>
+
+            <Modal
+                open={showReorderModal}
+                onClose={() => setShowReorderModal(false)}
+                subtitle="Low Stock & Fast-Moving Replenishment Grouped by Supplier"
+                title="Smart Reorder PO Generator"
+                maxWidth="max-w-3xl"
+            >
+                {reorderLoading ? (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                        Analyzing stock levels and 30-day sales velocity...
+                    </div>
+                ) : reorderGroups.length === 0 ? (
+                    <div className="py-10 text-center space-y-2">
+                        <p className="text-sm font-semibold text-emerald-700">All medicines are well stocked!</p>
+                        <p className="text-xs text-slate-500">
+                            No low-stock or fast-depleting items need reordering right now.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="space-y-3 max-h-[65vh] overflow-y-auto pr-1">
+                        {reorderGroups.map((group) => (
+                            <div key={group.supplierId} className="rounded-xl border border-slate-200 overflow-hidden">
+                                <div className="bg-slate-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200">
+                                    <div>
+                                        <p className="text-sm font-bold text-slate-900">{group.supplierName}</p>
+                                        <p className="text-[11px] text-slate-500">
+                                            {group.items.length} items • Est. Cost:{' '}
+                                            <strong className="font-mono text-slate-800">
+                                                {formatCurrency(group.estimatedCost)}
+                                            </strong>
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={generatingSupplierId === group.supplierId}
+                                        onClick={() => handleGenerateReorderPO(group)}
+                                        className="btn-primary text-xs"
+                                    >
+                                        {generatingSupplierId === group.supplierId
+                                            ? 'Creating PO...'
+                                            : 'Generate PO (1-Click)'}
+                                    </button>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-xs">
+                                        <thead className="border-b border-slate-100 text-[10px] uppercase text-slate-400">
+                                            <tr>
+                                                <th className="text-left py-1.5 px-3">Medicine</th>
+                                                <th className="text-right py-1.5 px-2">Stock</th>
+                                                <th className="text-right py-1.5 px-2">30d Sold</th>
+                                                <th className="text-right py-1.5 px-2">Unit Cost</th>
+                                                <th className="text-right py-1.5 px-3">Order Qty</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {group.items.map((it) => (
+                                                <tr key={it.medicineId} className="border-b border-slate-100 last:border-b-0">
+                                                    <td className="py-1.5 px-3 font-medium text-slate-800">
+                                                        {it.medicineName}
+                                                        {it.hasPendingPo && (
+                                                            <span className="pill bg-amber-50 text-amber-700 text-[10px] ml-1.5">
+                                                                PO Pending
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-1.5 px-2 text-right font-mono text-rose-600 font-semibold">
+                                                        {it.currentQty}
+                                                    </td>
+                                                    <td className="py-1.5 px-2 text-right font-mono text-slate-600">
+                                                        {it.sold30d}
+                                                    </td>
+                                                    <td className="py-1.5 px-2 text-right font-mono">
+                                                        {formatCurrency(it.unitCost)}
+                                                    </td>
+                                                    <td className="py-1.5 px-3 text-right">
+                                                        <input
+                                                            type="number"
+                                                            min="1"
+                                                            value={it.suggestedQty}
+                                                            onChange={(e) =>
+                                                                handleReorderQtyChange(
+                                                                    group.supplierId,
+                                                                    it.medicineId,
+                                                                    e.target.value
+                                                                )
+                                                            }
+                                                            className="input-field w-16 py-0.5 text-center font-mono text-xs inline-block"
+                                                        />
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
                 )}
             </Modal>
         </div>
