@@ -870,20 +870,20 @@ export default function StorefrontHome() {
                 {/* 4. Top Savings / Best Deals Row (Only on Default Home) */}
                 {isDefaultHome && topDeals.length > 0 && (
                     <section className="space-y-2.5 rounded-2xl bg-gradient-to-r from-rose-50/70 via-white to-teal-50/70 border border-slate-200/80 p-3.5 sm:p-4">
-                        <div className="flex items-center justify-between gap-2">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <span className="rounded-md bg-rose-600 text-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                        <div className="flex items-start sm:items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                    <span className="rounded-md bg-rose-600 text-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
                                         Best Value
                                     </span>
-                                    <h2 className="text-sm sm:text-base font-bold text-slate-900">Top Deals &amp; Savings</h2>
+                                    <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">Top Deals &amp; Savings</h2>
                                 </div>
                                 <p className="text-[11px] text-slate-500 mt-0.5">Maximum discount on popular essentials</p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setFilterMode('discount')}
-                                className="btn-secondary py-1 px-3 text-[11px] text-rose-700 border-rose-200 hover:bg-rose-50"
+                                className="btn-secondary py-1.5 px-2.5 sm:px-3 text-[11px] text-rose-700 border-rose-200 hover:bg-rose-50 whitespace-nowrap shrink-0"
                             >
                                 View All Offers →
                             </button>
@@ -917,7 +917,7 @@ export default function StorefrontHome() {
                             aria-hidden="true"
                             className="absolute inset-0 h-full w-full object-cover object-right saturate-150 pointer-events-none"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent pointer-events-none" />
+                        <div className="absolute inset-0 bg-gradient-to-b from-white/95 via-white/90 to-white/75 sm:bg-gradient-to-r sm:from-white sm:via-white/85 sm:to-transparent pointer-events-none" />
                         <div className="flex items-start gap-3.5 max-w-2xl relative z-10">
                             <span className="hidden sm:flex h-12 w-12 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 items-center justify-center font-extrabold text-sm shrink-0">
                                 Rx
@@ -945,7 +945,7 @@ export default function StorefrontHome() {
                                 </div>
                             </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 shrink-0 relative z-10">
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0 relative z-10">
                             {store?.phone && (
                                 <button
                                     type="button"
@@ -953,10 +953,10 @@ export default function StorefrontHome() {
                                         navigator.clipboard?.writeText(store.phone)
                                         showToast(`Pharmacist Helpline ${store.phone} copied!`)
                                     }}
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-semibold hover:border-teal-300 hover:bg-slate-50 transition shadow-2xs"
+                                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-semibold hover:border-teal-300 hover:bg-slate-50 transition shadow-2xs whitespace-nowrap"
                                     title="Click to copy helpline number"
                                 >
-                                    <PhoneIcon className="h-3.5 w-3.5 text-teal-700" />
+                                    <PhoneIcon className="h-3.5 w-3.5 text-teal-700 shrink-0" />
                                     <span>Call {store.phone}</span>
                                 </button>
                             )}
@@ -971,7 +971,7 @@ export default function StorefrontHome() {
                                     )}`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold transition shadow-sm"
+                                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold transition shadow-sm whitespace-nowrap"
                                 >
                                     <span>WhatsApp Rx</span>
                                 </a>
@@ -979,9 +979,9 @@ export default function StorefrontHome() {
                             <button
                                 type="button"
                                 onClick={() => setRxOpen(true)}
-                                className="btn-primary py-2.5 px-4 text-xs shadow-sm"
+                                className="btn-primary col-span-2 sm:col-span-1 justify-center py-2.5 px-4 text-xs shadow-sm whitespace-nowrap"
                             >
-                                <UploadIcon className="h-4 w-4" />
+                                <UploadIcon className="h-4 w-4 shrink-0" />
                                 <span>Upload Rx Now</span>
                             </button>
                         </div>
@@ -1219,7 +1219,7 @@ export default function StorefrontHome() {
                                 aria-hidden="true"
                                 className="absolute inset-0 h-full w-full object-cover object-right saturate-150 pointer-events-none"
                             />
-                            <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent pointer-events-none" />
+                            <div className="absolute inset-0 bg-gradient-to-b from-white/95 via-white/90 to-white/75 sm:bg-gradient-to-r sm:from-white sm:via-white/85 sm:to-transparent pointer-events-none" />
                             <div className="space-y-1 relative z-10">
                                 <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider">
                                     Active Store Offer
@@ -1266,7 +1266,7 @@ export default function StorefrontHome() {
                                         aria-hidden="true"
                                         className="absolute inset-0 h-full w-full object-cover object-right saturate-150 pointer-events-none"
                                     />
-                                    <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent pointer-events-none" />
+                                    <div className="absolute inset-0 bg-gradient-to-b from-white/95 via-white/90 to-white/75 sm:bg-gradient-to-r sm:from-white sm:via-white/85 sm:to-transparent pointer-events-none" />
                                     <div className="space-y-1 relative z-10">
                                         <span className="inline-block rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider">
                                             {showLabOffer ? 'Diagnostics & Health' : 'Best Value Deals'}
