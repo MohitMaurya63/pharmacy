@@ -407,8 +407,8 @@ const createPublicOrder = async (req, res) => {
       upiTransactionId: String(upiTransactionId || '').trim(),
       paymentStatus:
         paymentPreference === 'upi_qr' && String(upiTransactionId || '').trim()
-          ? 'verification_pending'
-          : 'pending',
+          ? 'pending_verification'
+          : 'unpaid',
       notes: String(notes || '').trim(),
       prescriptionImageUrl: String(prescriptionImageUrl || '').trim(),
       labBooking:
