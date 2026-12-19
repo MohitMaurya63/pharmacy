@@ -6,7 +6,7 @@ const getDefaultApiUrl = () => {
         const saved = localStorage.getItem('pharmacy_api_url')
         if (saved) return saved
         if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
-            return 'http://10.0.2.2:5000/api'
+            return 'https://pharmacy-8s0r.onrender.com/api'
         }
     } catch {
         // ignore
