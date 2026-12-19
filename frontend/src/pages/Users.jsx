@@ -774,7 +774,94 @@ export default function Users() {
                         <TableSkeleton rows={6} cols={5} />
                     ) : (
                         <>
-                            <div className="overflow-x-auto">
+                            <div className="lg:hidden space-y-2.5">
+                                {users.length === 0 ? (
+                                    <div className="py-8 text-center text-sm text-slate-500">
+                                        No team members match the current filters.
+                                    </div>
+                                ) : (
+                                    users.map((u) => (
+                                        <div key={u._id} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    {u.avatarUrl ? (
+                                                        <img
+                                                            src={resolveMediaUrl(u.avatarUrl)}
+                                                            alt={u.name}
+                                                            className="h-8 w-8 rounded-full object-cover border border-slate-200 shrink-0"
+                                                        />
+                                                    ) : (
+                                                        <span className="h-8 w-8 rounded-full bg-teal-50 border border-teal-200/80 text-teal-700 text-xs font-bold flex items-center justify-center shrink-0">
+                                                            {String(u.name || 'U')
+                                                                .split(/\s+/)
+                                                                .filter(Boolean)
+                                                                .slice(0, 2)
+                                                                .map((w) => w[0].toUpperCase())
+                                                                .join('')}
+                                                        </span>
+                                                    )}
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <p className="text-sm font-bold text-slate-800 truncate">{u.name}</p>
+                                                            {u._id === user?._id && <span className="pill text-[10px]">You</span>}
+                                                        </div>
+                                                        <p className="text-xs text-slate-500 truncate">{u.email}</p>
+                                                    </div>
+                                                </div>
+                                                <span className={`badge shrink-0 ${u.isActive ? 'badge-success' : 'badge-danger'}`}>
+                                                    {u.isActive ? 'Active' : 'Inactive'}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                                                <select
+                                                    value={u.role}
+                                                    onChange={(e) => handleRoleChange(u, e.target.value)}
+                                                    disabled={u._id === user?._id}
+                                                    className="px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-200 bg-white disabled:opacity-60"
+                                                >
+                                                    <option value="staff">Staff</option>
+                                                    <option value="admin">Admin</option>
+                                                </select>
+                                                <div className="flex items-center gap-1.5">
+                                                    {u._id !== user?._id ? (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditModal(u)}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 text-xs font-semibold"
+                                                            >
+                                                                {ActionIcons.edit}
+                                                                <span>Edit</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleActive(u)}
+                                                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-semibold ${
+                                                                    u.isActive
+                                                                        ? 'border-rose-200 bg-rose-50/70 text-rose-600'
+                                                                        : 'border-emerald-200 bg-emerald-50/70 text-emerald-700'
+                                                                }`}
+                                                            >
+                                                                {u.isActive ? 'Deactivate' : 'Activate'}
+                                                            </button>
+                                                        </>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={openProfileView}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50/70 text-teal-700 text-xs font-semibold"
+                                                        >
+                                                            {ActionIcons.edit}
+                                                            <span>My Profile</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                            <div className="hidden lg:block overflow-x-auto">
                                 <table className="w-full">
                                     <thead className="table-head-sticky">
                                         <tr className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">

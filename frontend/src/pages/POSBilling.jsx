@@ -30,6 +30,7 @@ export default function POSBilling() {
     const [cart, setCart] = useState([])
     const [searchTerm, setSearchTerm] = useState('')
     const [loading, setLoading] = useState(false)
+    const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
     const [notice, setNotice] = useState(null)
     const [paymentMethod, setPaymentMethod] = useState('cash')
     const [cashTendered, setCashTendered] = useState('')
@@ -891,6 +892,17 @@ export default function POSBilling() {
         return () => window.removeEventListener('keydown', handleShortcuts)
     })
 
+    useEffect(() => {
+        const goOnline = () => setIsOnline(true)
+        const goOffline = () => setIsOnline(false)
+        window.addEventListener('online', goOnline)
+        window.addEventListener('offline', goOffline)
+        return () => {
+            window.removeEventListener('online', goOnline)
+            window.removeEventListener('offline', goOffline)
+        }
+    }, [])
+
     const fefoThresholdMs = (Number(settings?.expiryAlertDays || 60) || 60) * 24 * 60 * 60 * 1000
     const isNearExpiry = (dateStr) => {
         if (!dateStr) return false
@@ -900,6 +912,14 @@ export default function POSBilling() {
 
     return (
         <div className="page-shell">
+            {!isOnline && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-rose-800">
+                    <div className="flex items-center gap-2 font-semibold">
+                        <span className="h-2 w-2 rounded-full bg-rose-600 animate-pulse shrink-0" />
+                        <span>Network Offline — Server unreachable. Please reconnect before completing checkout.</span>
+                    </div>
+                </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">
                     <h1 className="section-title text-lg sm:text-xl text-slate-900">POS Billing</h1>
