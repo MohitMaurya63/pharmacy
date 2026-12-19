@@ -38,21 +38,6 @@ const startServer = async () => {
     process.exit(1);
   }
 
-  await connectDB();
-  try {
-    const Medicine = require('./models/Medicine');
-    const indexes = await Medicine.collection.indexes();
-    const legacyIdx = indexes.find((idx) => idx.name === 'batchNumber_1_supplier_1' && !idx.partialFilterExpression?.batchNumber);
-    if (legacyIdx) {
-      await Medicine.collection.dropIndex('batchNumber_1_supplier_1');
-      await Medicine.syncIndexes();
-      console.log('Migrated Medicine batchNumber_1_supplier_1 index to partialFilterExpression');
-    }
-  } catch (idxErr) {
-    // Non-fatal if collection does not exist yet
-  }
-  await ensureDefaultAdmin();
-
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -138,9 +123,31 @@ const startServer = async () => {
   });
 
   const PORT = process.env.PORT || 5000;
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on port ${PORT}`);
   });
+
+  connectDB()
+    .then(async () => {
+      try {
+        const Medicine = require('./models/Medicine');
+        const indexes = await Medicine.collection.indexes();
+        const legacyIdx = indexes.find(
+          (idx) => idx.name === 'batchNumber_1_supplier_1' && !idx.partialFilterExpression?.batchNumber
+        );
+        if (legacyIdx) {
+          await Medicine.collection.dropIndex('batchNumber_1_supplier_1');
+          await Medicine.syncIndexes();
+          console.log('Migrated Medicine batchNumber_1_supplier_1 index to partialFilterExpression');
+        }
+      } catch (idxErr) {
+        // Non-fatal if collection does not exist yet
+      }
+      await ensureDefaultAdmin();
+    })
+    .catch((err) => {
+      console.error('Startup DB initialization error:', err.message);
+    });
 
   const shutdown = (signal) => {
     console.log(`${signal} received. Closing server gracefully...`);
