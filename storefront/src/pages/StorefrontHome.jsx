@@ -425,6 +425,8 @@ export default function StorefrontHome() {
     const [heroSlide, setHeroSlide] = useState(0)
     const [openFaq, setOpenFaq] = useState(0)
     const [loading, setLoading] = useState(true)
+    const [slowLoading, setSlowLoading] = useState(false)
+    const [reorderItems, setReorderItems] = useState([])
     const [cartOpen, setCartOpen] = useState(false)
     const [rxOpen, setRxOpen] = useState(false)
     const [trackOpen, setTrackOpen] = useState(false)
@@ -432,6 +434,56 @@ export default function StorefrontHome() {
     const [brandsModalOpen, setBrandsModalOpen] = useState(false)
     const [sortOpen, setSortOpen] = useState(false)
     const sortRef = useRef(null)
+
+    useEffect(() => {
+        if (!loading) {
+            setSlowLoading(false)
+            return
+        }
+        const t = setTimeout(() => setSlowLoading(true), 2500)
+        return () => clearTimeout(t)
+    }, [loading])
+
+    useEffect(() => {
+        if (!isAuthenticated) {
+            setReorderItems([])
+            return
+        }
+        let active = true
+        storefrontAPI
+            .getMe()
+            .then(({ data }) => {
+                if (!active) return
+                const orders = Array.isArray(data?.orders) ? data.orders : []
+                const seen = new Set()
+                const picks = []
+                for (const ord of orders) {
+                    if (ord.status === 'cancelled') continue
+                    for (const it of ord.items || []) {
+                        const id = it.medicineId?._id || it.medicineId
+                        if (!id || seen.has(String(id))) continue
+                        seen.add(String(id))
+                        picks.push({
+                            _id: id,
+                            name: it.medicineName || it.name,
+                            price: it.price,
+                            packType: it.packType || 'Strip',
+                            imageUrl: it.medicineId?.imageUrl || it.imageUrl || '',
+                            quantityMax: 99,
+                        })
+                        if (picks.length >= 8) break
+                    }
+                    if (picks.length >= 8) break
+                }
+                setReorderItems(picks)
+            })
+            .catch(() => {
+                // ignore silently if profile fetch fails
+            })
+        return () => {
+            active = false
+        }
+    }, [isAuthenticated])
 
     useEffect(() => {
         const handleOutside = (e) => {
@@ -988,6 +1040,58 @@ export default function StorefrontHome() {
                     </section>
                 )}
 
+                {/* 5a. Quick Reorder Bar for Logged-In Customers */}
+                {isDefaultHome && isAuthenticated && reorderItems.length > 0 && (
+                    <section className="rounded-2xl bg-white border border-teal-200/80 p-3.5 space-y-2.5 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <span className="rounded-md bg-teal-600 text-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
+                                    Buy Again
+                                </span>
+                                <h2 className="text-sm font-bold text-slate-900">Quick Reorder from Past Orders</h2>
+                            </div>
+                            <Link to="/account" className="text-[11px] font-semibold text-teal-700 hover:underline whitespace-nowrap shrink-0">
+                                View Orders →
+                            </Link>
+                        </div>
+                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-1 no-scrollbar">
+                            {reorderItems.map((item) => {
+                                const inCart = cart.find((c) => c._id === item._id)
+                                return (
+                                    <div
+                                        key={item._id}
+                                        className="min-w-[195px] max-w-[215px] snap-start rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2 shrink-0"
+                                    >
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-slate-900 truncate">{item.name}</p>
+                                            <p className="text-[11px] font-mono font-bold text-teal-700 mt-0.5">
+                                                {formatCurrency(item.price, currency)}
+                                            </p>
+                                        </div>
+                                        {inCart ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setCartOpen(true)}
+                                                className="px-2 py-1 rounded-lg bg-teal-50 border border-teal-300 text-teal-700 text-[10px] font-bold whitespace-nowrap shrink-0"
+                                            >
+                                                In Cart ({inCart.quantity})
+                                            </button>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => addItem(item, 1)}
+                                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold whitespace-nowrap shrink-0 transition"
+                                            >
+                                                + Reorder
+                                            </button>
+                                        )}
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    </section>
+                )}
+
                 {/* 5b. Paginated Medicine Catalog (Controlled Count per Page) */}
                 <section id="catalog-section" className="space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5">
@@ -1085,10 +1189,28 @@ export default function StorefrontHome() {
                     </div>
 
                     {loading ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                            {[...Array(12)].map((_, i) => (
-                                <div key={i} className="h-52 rounded-2xl bg-white border border-slate-200 animate-pulse" />
-                            ))}
+                        <div className="space-y-2.5">
+                            {slowLoading && (
+                                <div className="flex items-center justify-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3 py-2 text-[11px] font-semibold text-teal-800">
+                                    <span className="h-2 w-2 rounded-full bg-teal-600 animate-ping" />
+                                    <span>Connecting to pharmacy server (first load may take a few seconds)...</span>
+                                </div>
+                            )}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                                {[...Array(12)].map((_, i) => (
+                                    <div key={i} className="rounded-2xl bg-white border border-slate-200 p-2.5 space-y-2.5 animate-pulse">
+                                        <div className="h-24 rounded-xl bg-slate-100" />
+                                        <div className="space-y-1.5">
+                                            <div className="h-3 w-4/5 rounded bg-slate-200" />
+                                            <div className="h-2.5 w-3/5 rounded bg-slate-100" />
+                                        </div>
+                                        <div className="flex items-center justify-between pt-1">
+                                            <div className="h-3.5 w-12 rounded bg-slate-200" />
+                                            <div className="h-6 w-14 rounded-lg bg-teal-100" />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     ) : products.length === 0 ? (
                         <div className="surface-card p-8 text-center space-y-2">
@@ -1354,13 +1476,21 @@ export default function StorefrontHome() {
                                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                             <LabTestIllustration test={test} />
                                             <div className="min-w-0">
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1">
                                                     <span className={`pill text-[9.5px] ${test.isCombo ? 'bg-indigo-50 text-indigo-700' : 'bg-sky-50 text-sky-700'}`}>
                                                         {test.isCombo ? 'Health Combo' : test.sampleType || 'Lab Test'}
                                                     </span>
-                                                    <span className="text-[10px] text-slate-400">{test.turnaroundTime}</span>
+                                                    <span className="pill text-[9px] bg-emerald-50 text-emerald-700">
+                                                        {String(test.sampleType || '').toLowerCase().includes('vital') ? 'Walk-in' : 'Home / Walk-in'}
+                                                    </span>
+                                                    {test.turnaroundTime && (
+                                                        <span className="text-[10px] text-slate-400">{test.turnaroundTime}</span>
+                                                    )}
                                                 </div>
                                                 <p className="text-xs font-bold text-slate-900 truncate mt-1">{test.name}</p>
+                                                {test.normalRange && (
+                                                    <p className="text-[10px] text-slate-500 truncate">Ref: {test.normalRange}</p>
+                                                )}
                                                 <p className="font-mono text-xs font-bold text-teal-700 mt-0.5">
                                                     {formatCurrency(test.price, currency)}
                                                 </p>
