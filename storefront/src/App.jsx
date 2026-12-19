@@ -5,8 +5,8 @@ import AuthModal from './components/AuthModal'
 import WhatsAppFloat from './components/WhatsAppFloat'
 import StorefrontHome from './pages/StorefrontHome'
 import ProductDetail from './pages/ProductDetail'
-import CustomerAuth from './pages/CustomerAuth'
 import CustomerAccount from './pages/CustomerAccount'
+import ErrorBoundary from './components/ErrorBoundary'
 
 function ScrollToTop() {
     const { pathname } = useLocation()
@@ -45,7 +45,8 @@ function ScrollToTopButton() {
 
 export default function App() {
     return (
-        <StoreAuthProvider>
+        <ErrorBoundary>
+            <StoreAuthProvider>
             <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                 <ScrollToTop />
                 <ScrollToTopButton />
@@ -63,5 +64,6 @@ export default function App() {
                 </Routes>
             </Router>
         </StoreAuthProvider>
+        </ErrorBoundary>
     )
 }

@@ -30,6 +30,7 @@ import Navbar from './components/common/Navbar'
 import Sidebar from './components/common/Sidebar'
 import CommandPalette from './components/common/CommandPalette'
 import { AppBootSkeleton, PageSkeleton } from './components/common/Skeleton'
+import ErrorBoundary from './components/common/ErrorBoundary'
 
 function ProtectedRoute({ children }) {
     const { user, loading } = useAuth()
@@ -229,14 +230,16 @@ function AppContent() {
 
 export default function App() {
     return (
-        <Router>
-            <AuthProvider>
-                <SettingsProvider>
-                    <UIProvider>
-                        <AppContent />
-                    </UIProvider>
-                </SettingsProvider>
-            </AuthProvider>
-        </Router>
+        <ErrorBoundary>
+            <Router>
+                <AuthProvider>
+                    <SettingsProvider>
+                        <UIProvider>
+                            <AppContent />
+                        </UIProvider>
+                    </SettingsProvider>
+                </AuthProvider>
+            </Router>
+        </ErrorBoundary>
     )
 }

@@ -184,7 +184,12 @@ export default function OnlineOrdersAdmin() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                     <a
-                        href={import.meta.env.VITE_STOREFRONT_URL || 'http://localhost:3001'}
+                        href={
+                            import.meta.env.VITE_STOREFRONT_URL ||
+                            (typeof window !== 'undefined' && window.location.hostname === 'localhost'
+                                ? 'http://localhost:3001'
+                                : 'https://pharmacy-beige-one.vercel.app')
+                        }
                         target="_blank"
                         rel="noreferrer"
                         className="btn-secondary inline-flex items-center gap-1.5"
