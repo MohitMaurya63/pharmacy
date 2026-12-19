@@ -174,10 +174,10 @@ export default function StoreHeader({
             <div className="bg-teal-700 text-teal-50 text-[10px] py-1 px-3 sm:px-6">
                 <div className="w-full flex items-center justify-between gap-2">
                     <span className="hidden sm:inline truncate font-medium">
-                        100% Genuine Medicines • Free Delivery above {formatCurrency(store?.freeDeliveryThreshold || 499, currency)}
+                        100% Genuine Medicines • Free Delivery above {formatCurrency(store?.freeDeliveryThreshold ?? 499, currency)}
                     </span>
                     <span className="sm:hidden truncate font-medium">
-                        Free Delivery {formatCurrency(store?.freeDeliveryThreshold || 499, currency)}+
+                        Free Delivery {formatCurrency(store?.freeDeliveryThreshold ?? 499, currency)}+
                     </span>
                     <div className="flex items-center gap-3 shrink-0">
                         {pinEditing ? (

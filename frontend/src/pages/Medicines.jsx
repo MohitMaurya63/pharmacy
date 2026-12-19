@@ -12,6 +12,7 @@ import ModuleStatsGrid, { StatsIcons } from '../components/common/ModuleStatsGri
 import Modal from '../components/common/Modal'
 import ActionIcons from '../components/common/ActionIcons'
 import ImageUploadField from '../components/common/ImageUploadField'
+import MedicinePackIcon from '../components/common/MedicinePackIcon'
 import { TableSkeleton } from '../components/common/Skeleton'
 
 export default function Medicines() {
@@ -89,6 +90,10 @@ export default function Medicines() {
         isCombo: true,
     })
     const [formData, setFormData] = useState(initialForm)
+    const [showBulkImagesModal, setShowBulkImagesModal] = useState(false)
+    const [bulkImagesText, setBulkImagesText] = useState('')
+    const [bulkImagesLoading, setBulkImagesLoading] = useState(false)
+    const [bulkImagesResult, setBulkImagesResult] = useState(null)
     const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '')
     const [itemTypeFilter, setItemTypeFilter] = useState('')
     const [categoryFilter, setCategoryFilter] = useState('')
@@ -724,6 +729,19 @@ export default function Medicines() {
                             <button
                                 type="button"
                                 onClick={() => {
+                                    setBulkImagesText('')
+                                    setBulkImagesResult(null)
+                                    setShowBulkImagesModal(true)
+                                }}
+                                className="btn-secondary inline-flex items-center gap-1.5"
+                                title="Bulk update medicine images via CSV"
+                            >
+                                {ActionIcons.upload}
+                                <span>Bulk Images</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
                                     setImportRows([])
                                     setImportFileName('')
                                     setImportResult(null)
@@ -1004,9 +1022,11 @@ export default function Medicines() {
                             <div className="sm:col-span-2 lg:col-span-4">
                                 <ImageUploadField
                                     label="Medicine Pack Photo (Optional)"
-                                    hint="PNG, JPG, WEBP • max 3MB"
+                                    hint="Upload or paste image URL"
                                     folder="medicines"
                                     compact
+                                    enableUrlFetch
+                                    searchQuery={formData.name}
                                     value={formData.imageUrl}
                                     onChange={(url) => setFormData((prev) => ({ ...prev, imageUrl: url }))}
                                 />
@@ -1647,12 +1667,16 @@ export default function Medicines() {
                                                             />
                                                         ) : (
                                                             <span
-                                                                className="h-9 w-9 rounded-lg border border-dashed border-slate-200 bg-slate-50 text-slate-300 flex items-center justify-center shrink-0 mt-0.5"
-                                                                title="No photo uploaded (click Edit to upload)"
+                                                                className="h-9 w-9 rounded-lg border border-slate-200 bg-slate-50/80 flex items-center justify-center shrink-0 mt-0.5"
+                                                                title={med.packType || med.category}
                                                             >
-                                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-                                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                                                </svg>
+                                                                <MedicinePackIcon
+                                                                    name={med.name}
+                                                                    category={med.category}
+                                                                    packType={med.packType}
+                                                                    itemType={med.itemType}
+                                                                    className="h-6 w-6"
+                                                                />
                                                             </span>
                                                         )}
                                                         <div className="min-w-0">
@@ -1887,8 +1911,14 @@ export default function Medicines() {
                                         className="h-14 w-14 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
                                     />
                                 ) : (
-                                    <div className="h-14 w-14 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center font-display font-bold text-base shrink-0">
-                                        Rx
+                                    <div className="h-14 w-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
+                                        <MedicinePackIcon
+                                            name={selectedMedicine.name}
+                                            category={selectedMedicine.category}
+                                            packType={selectedMedicine.packType}
+                                            itemType={selectedMedicine.itemType}
+                                            className="h-9 w-9"
+                                        />
                                     </div>
                                 )}
                                 <div className="min-w-0">
@@ -2491,6 +2521,118 @@ export default function Medicines() {
                             {addingPresets
                                 ? 'Adding...'
                                 : `Add ${presetRows.filter((r) => r.selected && !r.alreadyAdded).length} Selected Tests`}
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            <Modal
+                open={showBulkImagesModal}
+                onClose={() => setShowBulkImagesModal(false)}
+                title="Bulk Update Medicine Images (CSV)"
+                size="lg"
+            >
+                <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-slate-600">
+                            Paste lines or upload a CSV in <code className="font-mono bg-slate-100 px-1 rounded">Medicine Name, Image URL</code> format.
+                        </p>
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                try {
+                                    const { data } = await medicineAPI.getAll({ limit: 500 })
+                                    const raw = Array.isArray(data) ? data : data?.data || data?.medicines || []
+                                    const list = raw
+                                        .filter((m) => m.itemType !== 'service')
+                                        .sort((a, b) => Number(Boolean(a.imageUrl)) - Number(Boolean(b.imageUrl)))
+                                    const lines = [
+                                        'Medicine Name,Image URL',
+                                        ...list.map((m) => `"${String(m.name || '').replace(/"/g, '""')}","${m.imageUrl || ''}"`),
+                                    ]
+                                    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+                                    const url = URL.createObjectURL(blob)
+                                    const a = document.createElement('a')
+                                    a.href = url
+                                    a.download = 'medicine-images-template.csv'
+                                    document.body.appendChild(a)
+                                    a.click()
+                                    a.remove()
+                                    URL.revokeObjectURL(url)
+                                    toast.success(`Downloaded template with ${list.length} exact medicine names!`)
+                                } catch {
+                                    toast.error('Failed to export medicine template')
+                                }
+                            }}
+                            className="btn-secondary py-1 px-2.5 text-[11px] text-teal-800 border-teal-200"
+                        >
+                            Download Template CSV
+                        </button>
+                    </div>
+                    <input
+                        type="file"
+                        accept=".csv,text/csv,text/plain"
+                        onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            if (!file) return
+                            const reader = new FileReader()
+                            reader.onload = () => setBulkImagesText(String(reader.result || ''))
+                            reader.readAsText(file)
+                            e.target.value = ''
+                        }}
+                        className="text-xs text-slate-600"
+                    />
+                    <textarea
+                        rows={7}
+                        placeholder={'Dolo 650 Tablet, https://example.com/dolo650.jpg\nPan-D Capsule, https://example.com/pand.jpg'}
+                        value={bulkImagesText}
+                        onChange={(e) => setBulkImagesText(e.target.value)}
+                        className="input-field font-mono text-xs"
+                    />
+                    {bulkImagesResult && (
+                        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+                            Updated <strong>{bulkImagesResult.updated}</strong> medicines.
+                            {bulkImagesResult.notFound?.length > 0 && (
+                                <span className="text-amber-700 ml-1">
+                                    ({bulkImagesResult.notFound.length} not matched: {bulkImagesResult.notFound.slice(0, 4).join(', ')})
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button
+                            type="button"
+                            disabled={bulkImagesLoading || !bulkImagesText.trim()}
+                            onClick={async () => {
+                                const lines = bulkImagesText
+                                    .split(/\r?\n/)
+                                    .map((l) => l.trim())
+                                    .filter(Boolean)
+                                const rows = lines
+                                    .map((line) => {
+                                        const idx = line.indexOf(',')
+                                        if (idx === -1) return null
+                                        return {
+                                            name: line.slice(0, idx).replace(/^["']|["']$/g, '').trim(),
+                                            imageUrl: line.slice(idx + 1).replace(/^["']|["']$/g, '').trim(),
+                                        }
+                                    })
+                                    .filter((r) => r && r.name && r.imageUrl && !/^name$/i.test(r.name))
+                                try {
+                                    setBulkImagesLoading(true)
+                                    const { data } = await medicineAPI.bulkUpdateImages(rows)
+                                    setBulkImagesResult(data)
+                                    toast.success(`Updated ${data.updated} medicine images!`)
+                                    fetchMedicines()
+                                } catch (err) {
+                                    toast.error(err.response?.data?.message || 'Bulk image update failed')
+                                } finally {
+                                    setBulkImagesLoading(false)
+                                }
+                            }}
+                            className="btn-primary"
+                        >
+                            {bulkImagesLoading ? 'Updating...' : 'Update Images'}
                         </button>
                     </div>
                 </div>

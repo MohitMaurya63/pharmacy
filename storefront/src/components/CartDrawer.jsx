@@ -58,8 +58,8 @@ export default function CartDrawer({
 
     const currency = store?.currency || 'INR'
     const subtotal = cart.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0)
-    const freeThreshold = Number(store?.freeDeliveryThreshold || 499)
-    const baseDeliveryFee = Number(store?.deliveryFee || 30)
+    const freeThreshold = Number(store?.freeDeliveryThreshold ?? 499)
+    const baseDeliveryFee = Number(store?.deliveryFee ?? 30)
     const deliveryCharge = fulfillmentType === 'delivery' && subtotal > 0 && subtotal < freeThreshold ? baseDeliveryFee : 0
 
     const availableCoupons = Array.isArray(store?.coupons) && store.coupons.length > 0
@@ -634,7 +634,7 @@ export default function CartDrawer({
                                 <div className="flex gap-1.5">
                                     <input
                                         type="text"
-                                        placeholder="Coupon code (e.g. FIRST10)"
+                                        placeholder={availableCoupons[0] ? `Coupon code (e.g. ${availableCoupons[0].code})` : 'Enter coupon code'}
                                         value={couponInput}
                                         onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                                         className="input-field py-1 text-[11px] font-mono flex-1"

@@ -714,66 +714,81 @@ function Settings() {
                                     </button>
                                 </div>
                                 {(formData.storeCoupons || []).map((c, idx) => (
-                                    <div key={idx} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-center bg-slate-50 p-2 rounded-xl border border-slate-200">
-                                        <input
-                                            type="text"
-                                            placeholder="CODE"
-                                            value={c.code}
-                                            onChange={(e) => {
-                                                const next = [...formData.storeCoupons]
-                                                next[idx] = { ...next[idx], code: e.target.value.toUpperCase() }
-                                                setFormData((p) => ({ ...p, storeCoupons: next }))
-                                            }}
-                                            className="input-field text-xs font-mono"
-                                        />
-                                        <select
-                                            value={c.type}
-                                            onChange={(e) => {
-                                                const next = [...formData.storeCoupons]
-                                                next[idx] = { ...next[idx], type: e.target.value }
-                                                setFormData((p) => ({ ...p, storeCoupons: next }))
-                                            }}
-                                            className="input-field text-xs"
-                                        >
-                                            <option value="percent">% Off</option>
-                                            <option value="flat">Flat Off</option>
-                                        </select>
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            placeholder="Value"
-                                            value={c.value}
-                                            onChange={(e) => {
-                                                const next = [...formData.storeCoupons]
-                                                next[idx] = { ...next[idx], value: Number(e.target.value) }
-                                                setFormData((p) => ({ ...p, storeCoupons: next }))
-                                            }}
-                                            className="input-field text-xs font-mono"
-                                        />
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            placeholder="Max Disc"
-                                            value={c.maxDiscount}
-                                            onChange={(e) => {
-                                                const next = [...formData.storeCoupons]
-                                                next[idx] = { ...next[idx], maxDiscount: Number(e.target.value) }
-                                                setFormData((p) => ({ ...p, storeCoupons: next }))
-                                            }}
-                                            className="input-field text-xs font-mono"
-                                        />
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            placeholder="Min Order"
-                                            value={c.minOrder}
-                                            onChange={(e) => {
-                                                const next = [...formData.storeCoupons]
-                                                next[idx] = { ...next[idx], minOrder: Number(e.target.value) }
-                                                setFormData((p) => ({ ...p, storeCoupons: next }))
-                                            }}
-                                            className="input-field text-xs font-mono"
-                                        />
+                                    <div key={idx} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                        <div>
+                                            <span className="block text-[9.5px] font-semibold uppercase text-slate-500 mb-0.5">Code</span>
+                                            <input
+                                                type="text"
+                                                placeholder="SAVE20"
+                                                value={c.code}
+                                                onChange={(e) => {
+                                                    const next = [...formData.storeCoupons]
+                                                    next[idx] = { ...next[idx], code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') }
+                                                    setFormData((p) => ({ ...p, storeCoupons: next }))
+                                                }}
+                                                className="input-field text-xs font-mono"
+                                            />
+                                        </div>
+                                        <div>
+                                            <span className="block text-[9.5px] font-semibold uppercase text-slate-500 mb-0.5">Type</span>
+                                            <select
+                                                value={c.type}
+                                                onChange={(e) => {
+                                                    const next = [...formData.storeCoupons]
+                                                    next[idx] = { ...next[idx], type: e.target.value }
+                                                    setFormData((p) => ({ ...p, storeCoupons: next }))
+                                                }}
+                                                className="input-field text-xs"
+                                            >
+                                                <option value="percent">% Off</option>
+                                                <option value="flat">Flat Off</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[9.5px] font-semibold uppercase text-slate-500 mb-0.5">Value</span>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                placeholder="20"
+                                                value={c.value}
+                                                onChange={(e) => {
+                                                    const next = [...formData.storeCoupons]
+                                                    next[idx] = { ...next[idx], value: Number(e.target.value) }
+                                                    setFormData((p) => ({ ...p, storeCoupons: next }))
+                                                }}
+                                                className="input-field text-xs font-mono"
+                                            />
+                                        </div>
+                                        <div>
+                                            <span className="block text-[9.5px] font-semibold uppercase text-slate-500 mb-0.5">Max Disc</span>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                placeholder="100"
+                                                value={c.maxDiscount}
+                                                onChange={(e) => {
+                                                    const next = [...formData.storeCoupons]
+                                                    next[idx] = { ...next[idx], maxDiscount: Number(e.target.value) }
+                                                    setFormData((p) => ({ ...p, storeCoupons: next }))
+                                                }}
+                                                className="input-field text-xs font-mono"
+                                            />
+                                        </div>
+                                        <div>
+                                            <span className="block text-[9.5px] font-semibold uppercase text-slate-500 mb-0.5">Min Order</span>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                placeholder="399"
+                                                value={c.minOrder}
+                                                onChange={(e) => {
+                                                    const next = [...formData.storeCoupons]
+                                                    next[idx] = { ...next[idx], minOrder: Number(e.target.value) }
+                                                    setFormData((p) => ({ ...p, storeCoupons: next }))
+                                                }}
+                                                className="input-field text-xs font-mono"
+                                            />
+                                        </div>
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -782,7 +797,7 @@ function Settings() {
                                                     storeCoupons: p.storeCoupons.filter((_, i) => i !== idx),
                                                 }))
                                             }
-                                            className="btn-secondary py-1.5 text-[11px] text-rose-600"
+                                            className="btn-secondary py-2 text-[11px] text-rose-600"
                                         >
                                             Remove
                                         </button>

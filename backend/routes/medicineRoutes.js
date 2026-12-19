@@ -14,12 +14,16 @@ const {
     getStockAdjustments,
     bulkImportMedicines,
     getMedicineSubstitutes,
+    fetchMedicineImageFromUrl,
+    bulkUpdateMedicineImages,
 } = require('../controllers/medicineController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 router.get('/categories/all', protect, getCategories);
 router.put('/categories/bulk', protect, admin, bulkUpdateCategory);
 router.post('/bulk-import', protect, admin, bulkImportMedicines);
+router.post('/fetch-image', protect, admin, fetchMedicineImageFromUrl);
+router.post('/bulk-images', protect, admin, bulkUpdateMedicineImages);
 router.get('/expiry/alert', protect, getExpiringMedicines);
 router.get('/stock/low', protect, getLowStockMedicines);
 router.post('/:id/adjust-stock', protect, admin, adjustMedicineStock);

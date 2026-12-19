@@ -144,8 +144,16 @@ export default function ProductDetail() {
 
     const mrp = Number(product.mrp || 0)
     const price = Number(product.price || 0)
+    const outOfStock = Number(product.quantity || 0) <= 0
     const savings = mrp > price ? mrp - price : 0
     const offPct = mrp > price && mrp > 0 ? Math.round((savings / mrp) * 100) : 0
+    const rawWa = String(store?.phone || '').replace(/\D/g, '')
+    const waNumber = rawWa.length === 10 ? `91${rawWa}` : rawWa
+    const waRequestHref = waNumber
+        ? `https://wa.me/${waNumber}?text=${encodeURIComponent(
+              `Hi ${store?.pharmacyName || 'Pharmacy'}, please notify me when "${product.name}" is back in stock.`
+          )}`
+        : ''
     const saved = isWishlisted(product._id)
     const recommendations = alternatives.length > 0 ? alternatives : relatedProducts
     const recTitle = alternatives.length > 0 ? 'Same-Salt Alternatives' : `Similar in ${product.category}`
@@ -267,9 +275,13 @@ export default function ProductDetail() {
                             </h1>
                             <div className="flex flex-wrap items-center gap-1.5 mt-2">
                                 <span className="pill">{product.category}</span>
-                                <span className="pill bg-emerald-50 text-emerald-700">
-                                    In Stock ({product.quantity} {product.packType || 'Strip'})
-                                </span>
+                                {outOfStock ? (
+                                    <span className="pill bg-rose-100 text-rose-800">Out of Stock</span>
+                                ) : (
+                                    <span className="pill bg-emerald-50 text-emerald-700">
+                                        In Stock ({product.quantity} {product.packType || 'Strip'})
+                                    </span>
+                                )}
                                 {Number(product.quantity || 0) > 0 && Number(product.quantity || 0) <= 10 && (
                                     <span className="pill bg-rose-50 text-rose-700">
                                         Only {product.quantity} left!
@@ -447,17 +459,34 @@ export default function ProductDetail() {
                         })()}
 
                         <div className="!mt-0 sm:!mt-3 space-y-2">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    addItem({ ...product, quantityMax: product.quantity }, qty)
-                                    setCartOpen(true)
-                                }}
-                                className="hidden sm:inline-flex btn-primary w-full py-2.5 text-xs"
-                            >
-                                <CartIcon className="h-4 w-4" />
-                                <span>Add to Cart</span>
-                            </button>
+                            {outOfStock ? (
+                                waRequestHref ? (
+                                    <a
+                                        href={waRequestHref}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="hidden sm:inline-flex w-full py-2.5 px-3 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold items-center justify-center gap-1.5 transition"
+                                    >
+                                        <span>Request on WhatsApp</span>
+                                    </a>
+                                ) : (
+                                    <div className="hidden sm:block rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-center text-xs font-semibold text-rose-700">
+                                        Currently Out of Stock
+                                    </div>
+                                )
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        addItem({ ...product, quantityMax: product.quantity }, qty)
+                                        setCartOpen(true)
+                                    }}
+                                    className="hidden sm:inline-flex btn-primary w-full py-2.5 text-xs"
+                                >
+                                    <CartIcon className="h-4 w-4" />
+                                    <span>Add to Cart</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => toggleWishlist(product)}
@@ -623,34 +652,53 @@ export default function ProductDetail() {
 
             {/* Mobile Sticky Buy Bar */}
             <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-lg">
-                <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50">
-                    <button
-                        type="button"
-                        onClick={() => setQty((q) => Math.max(1, q - 1))}
-                        className="px-2.5 py-2 text-slate-700 flex items-center justify-center"
-                    >
-                        <MinusIcon className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="px-2.5 text-xs font-mono font-bold">{qty}</span>
-                    <button
-                        type="button"
-                        onClick={() => setQty((q) => Math.min(Number(product.quantity || 1), q + 1))}
-                        className="px-2.5 py-2 text-slate-700 flex items-center justify-center"
-                    >
-                        <PlusIcon className="h-3.5 w-3.5" />
-                    </button>
-                </div>
-                <button
-                    type="button"
-                    onClick={() => {
-                        addItem({ ...product, quantityMax: product.quantity }, qty)
-                        setCartOpen(true)
-                    }}
-                    className="btn-primary flex-1 py-2.5 text-xs"
-                >
-                    <CartIcon className="h-4 w-4" />
-                    <span>Add to Cart • {formatCurrency(price * qty, currency)}</span>
-                </button>
+                {outOfStock ? (
+                    waRequestHref ? (
+                        <a
+                            href={waRequestHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex-1 py-2.5 rounded-xl bg-[#25D366] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                        >
+                            <span>Out of Stock • Request on WhatsApp</span>
+                        </a>
+                    ) : (
+                        <div className="flex-1 py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold text-center">
+                            Currently Out of Stock
+                        </div>
+                    )
+                ) : (
+                    <>
+                        <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50">
+                            <button
+                                type="button"
+                                onClick={() => setQty((q) => Math.max(1, q - 1))}
+                                className="px-2.5 py-2 text-slate-700 flex items-center justify-center"
+                            >
+                                <MinusIcon className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="px-2.5 text-xs font-mono font-bold">{qty}</span>
+                            <button
+                                type="button"
+                                onClick={() => setQty((q) => Math.min(Number(product.quantity || 1), q + 1))}
+                                className="px-2.5 py-2 text-slate-700 flex items-center justify-center"
+                            >
+                                <PlusIcon className="h-3.5 w-3.5" />
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                addItem({ ...product, quantityMax: product.quantity }, qty)
+                                setCartOpen(true)
+                            }}
+                            className="btn-primary flex-1 py-2.5 text-xs"
+                        >
+                            <CartIcon className="h-4 w-4" />
+                            <span>Add to Cart • {formatCurrency(price * qty, currency)}</span>
+                        </button>
+                    </>
+                )}
             </div>
 
             <CartDrawer

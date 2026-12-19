@@ -9,6 +9,7 @@ import { useUI } from '../context/UIContext'
 import Pagination from '../components/common/Pagination'
 import Modal from '../components/common/Modal'
 import ImageUploadField from '../components/common/ImageUploadField'
+import MedicinePackIcon from '../components/common/MedicinePackIcon'
 
 const HELD_BILLS_KEY = 'pharmacy_pos_held_bills'
 
@@ -1084,12 +1085,22 @@ export default function POSBilling() {
                                         <div className="space-y-1">
                                             <div className="flex items-start justify-between gap-1.5">
                                                 <div className="flex items-center gap-2 min-w-0">
-                                                    {med.imageUrl && (
+                                                    {med.imageUrl ? (
                                                         <img
                                                             src={resolveMediaUrl(med.imageUrl)}
                                                             alt={med.name}
                                                             className="h-10 w-10 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
                                                         />
+                                                    ) : (
+                                                        <span className="h-10 w-10 rounded-lg border border-slate-200/80 bg-slate-50/80 flex items-center justify-center shrink-0">
+                                                            <MedicinePackIcon
+                                                                name={med.name}
+                                                                category={med.category}
+                                                                packType={med.packType}
+                                                                itemType={med.itemType}
+                                                                className="h-7 w-7"
+                                                            />
+                                                        </span>
                                                     )}
                                                     <p className="font-semibold text-[13px] text-slate-900 leading-snug truncate" title={med.name}>
                                                         {med.name}

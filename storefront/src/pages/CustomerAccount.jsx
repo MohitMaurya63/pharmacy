@@ -73,7 +73,7 @@ export default function CustomerAccount() {
 
     useEffect(() => {
         if (!isAuthenticated) {
-            navigate('/login', { replace: true })
+            navigate('/', { replace: true })
             return
         }
         loadAccount()
@@ -97,7 +97,7 @@ export default function CustomerAccount() {
         } catch (err) {
             if (err.response?.status === 401) {
                 logout()
-                navigate('/login', { replace: true })
+                navigate('/', { replace: true })
             }
         } finally {
             setLoading(false)

@@ -62,6 +62,8 @@ export const medicineAPI = {
     getCategories: () => apiClient.get('/medicines/categories/all'),
     bulkUpdateCategory: (data) => apiClient.put('/medicines/categories/bulk', data),
     bulkImport: (data) => apiClient.post('/medicines/bulk-import', data),
+    fetchImageFromUrl: (url) => apiClient.post('/medicines/fetch-image', { url }),
+    bulkUpdateImages: (rows) => apiClient.post('/medicines/bulk-images', { rows }),
 }
 
 export const saleAPI = {

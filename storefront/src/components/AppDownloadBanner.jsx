@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { formatCurrency } from '../utils/format'
 import { FlaskIcon, PhoneIcon, ShieldIcon, TruckIcon, UploadIcon } from './Icons'
 
 export default function AppDownloadBanner({ store }) {
@@ -8,6 +9,8 @@ export default function AppDownloadBanner({ store }) {
 
     const isNativeApp = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.())
     const pharmacyName = store?.pharmacyName || 'MedCare Plus Pharmacy'
+    const currency = store?.currency || 'INR'
+    const topCoupon = store?.coupons?.[0] || { code: 'FIRST10', type: 'percent', value: 10 }
     const apkPath = '/downloads/medcare-pharmacy.apk'
 
     useEffect(() => {
@@ -40,10 +43,10 @@ export default function AppDownloadBanner({ store }) {
     }
 
     return (
-        <section className="rounded-2xl bg-gradient-to-r from-slate-50 via-white to-amber-50/40 border border-slate-200/90 px-4 py-5 sm:px-8 sm:py-6 overflow-hidden shadow-xs">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <section className="rounded-2xl bg-gradient-to-r from-slate-50 via-white to-amber-50/40 border border-slate-200/90 px-4 py-4 sm:px-8 sm:pt-5 sm:pb-0 overflow-hidden shadow-xs">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end">
                 {/* Left: Headline, Buttons, Live QR */}
-                <div className="lg:col-span-7 space-y-4">
+                <div className="lg:col-span-7 space-y-3.5 sm:pb-5 self-center">
                     <div className="space-y-1.5">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-800">
                             <ShieldIcon className="h-3 w-3" />
@@ -102,12 +105,12 @@ export default function AppDownloadBanner({ store }) {
                     </div>
                 </div>
 
-                {/* Right: Dual Phone App Preview Mockup */}
-                <div className="lg:col-span-5 hidden sm:flex items-end justify-center gap-3 pt-2">
+                {/* Right: Dual Phone App Preview Mockup (Flush Bottom like Tata 1mg) */}
+                <div className="lg:col-span-5 hidden sm:flex items-end justify-center gap-3 pt-1">
                     {/* Primary Phone */}
-                    <div className="w-44 rounded-3xl border-[5px] border-slate-900 bg-white shadow-xl overflow-hidden">
-                        <div className="bg-slate-900 h-3 w-16 mx-auto rounded-b-lg" />
-                        <div className="p-2.5 space-y-2">
+                    <div className="w-52 rounded-t-[1.75rem] rounded-b-none border-[5px] border-b-0 border-slate-900 bg-white shadow-xl overflow-hidden pb-3">
+                        <div className="bg-slate-900 h-3.5 w-20 mx-auto rounded-b-lg" />
+                        <div className="p-3 space-y-2.5">
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-[9px] font-bold text-slate-900 truncate max-w-[110px]">{pharmacyName}</p>
@@ -136,15 +139,20 @@ export default function AppDownloadBanner({ store }) {
                             </div>
                             <div className="rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white p-2 text-left">
                                 <p className="text-[7px] uppercase font-bold text-teal-100">Extra Savings</p>
-                                <p className="text-[9px] font-extrabold">Flat 10% OFF • FIRST10</p>
+                                <p className="text-[9px] font-extrabold truncate">
+                                    {topCoupon.type === 'percent'
+                                        ? `${topCoupon.value}% OFF`
+                                        : `${formatCurrency(topCoupon.value, currency)} OFF`}{' '}
+                                    • {topCoupon.code}
+                                </p>
                             </div>
                         </div>
                     </div>
 
                     {/* Secondary Phone */}
-                    <div className="w-36 rounded-3xl border-[5px] border-slate-800 bg-gradient-to-b from-teal-50/70 to-white shadow-lg overflow-hidden -ml-4 mb-1">
-                        <div className="bg-slate-800 h-2.5 w-12 mx-auto rounded-b-lg" />
-                        <div className="p-2.5 space-y-2 text-center">
+                    <div className="w-44 rounded-t-[1.5rem] rounded-b-none border-[5px] border-b-0 border-slate-800 bg-gradient-to-b from-teal-50/70 to-white shadow-lg overflow-hidden -ml-5 pb-3">
+                        <div className="bg-slate-800 h-3 w-14 mx-auto rounded-b-lg" />
+                        <div className="p-3 space-y-2.5 text-center">
                             <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">Live Order Status</p>
                             <div className="rounded-xl bg-white border border-slate-200 p-2 space-y-1">
                                 <span className="inline-block rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-[8px] font-bold">

@@ -108,7 +108,7 @@ const getPublicCatalog = async (req, res) => {
 
     const baseActiveFilter = {
       itemType: { $ne: 'service' },
-      quantity: { $gt: 0 },
+      quantity: { $gte: 0 },
       isExpired: { $ne: true },
       expiryDate: { $gte: today },
     };
@@ -144,15 +144,11 @@ const getPublicCatalog = async (req, res) => {
     if (sortBy === 'price_asc') sortObj = { price: 1, name: 1 };
     else if (sortBy === 'price_desc') sortObj = { price: -1, name: 1 };
 
-    const [allMatching, categories, labTests, discountCandidates] = await Promise.all([
-      sortBy === 'discount'
-        ? Medicine.find(filter).select(PUBLIC_MEDICINE_FIELDS).lean()
-        : Medicine.find(filter)
-            .select(PUBLIC_MEDICINE_FIELDS)
-            .sort(sortObj)
-            .skip((pageNum - 1) * limitNum)
-            .limit(limitNum)
-            .lean(),
+    const [allMatching, categories, labTests, discountCandidates, visitorCounter, salesCount, onlineCount, customersCount] = await Promise.all([
+      Medicine.find(filter)
+        .select(PUBLIC_MEDICINE_FIELDS)
+        .sort(sortBy === 'discount' ? { name: 1 } : sortObj)
+        .lean(),
       Medicine.distinct('category', baseActiveFilter),
       store.labTestsEnabled
         ? Medicine.find({ itemType: 'service' })
@@ -161,23 +157,35 @@ const getPublicCatalog = async (req, res) => {
             .limit(30)
             .lean()
         : Promise.resolve([]),
-      Medicine.find({ ...baseActiveFilter, $expr: { $gt: ['$mrp', '$price'] } })
+      Medicine.find({ ...baseActiveFilter, quantity: { $gt: 0 }, $expr: { $gt: ['$mrp', '$price'] } })
         .select(PUBLIC_MEDICINE_FIELDS)
         .limit(40)
         .lean(),
+      req.query.visit === '1'
+        ? Counter.findOneAndUpdate(
+            { _id: 'storefrontVisitors' },
+            { $inc: { seq: 1 } },
+            { new: true, upsert: true }
+          ).lean()
+        : Counter.findById('storefrontVisitors').lean(),
+      Sale.countDocuments(),
+      OnlineOrder.countDocuments(),
+      Customer.countDocuments(),
     ]);
-
-    let products = allMatching;
-    let totalProducts = 0;
 
     if (sortBy === 'discount') {
       const getOff = (p) => (Number(p.mrp || 0) > Number(p.price || 0) ? (p.mrp - p.price) / p.mrp : 0);
-      allMatching.sort((a, b) => getOff(b) - getOff(a));
-      totalProducts = allMatching.length;
-      products = allMatching.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+      allMatching.sort((a, b) => {
+        const stockDiff = Number(Number(b.quantity || 0) > 0) - Number(Number(a.quantity || 0) > 0);
+        if (stockDiff !== 0) return stockDiff;
+        return getOff(b) - getOff(a);
+      });
     } else {
-      totalProducts = await Medicine.countDocuments(filter);
+      allMatching.sort((a, b) => Number(Number(b.quantity || 0) > 0) - Number(Number(a.quantity || 0) > 0));
     }
+
+    const totalProducts = allMatching.length;
+    const products = allMatching.slice((pageNum - 1) * limitNum, pageNum * limitNum);
 
     const topDeals = discountCandidates
       .sort((a, b) => {
@@ -187,6 +195,22 @@ const getPublicCatalog = async (req, res) => {
       })
       .slice(0, 6);
 
+    let categoryShelves = [];
+    if (!search && !category && filterMode === 'all' && pageNum === 1) {
+      const grouped = new Map();
+      for (const item of allMatching) {
+        if (Number(item.quantity || 0) <= 0 || !item.category) continue;
+        if (!grouped.has(item.category)) grouped.set(item.category, []);
+        const list = grouped.get(item.category);
+        if (list.length < 6) list.push(item);
+      }
+      categoryShelves = Array.from(grouped.entries())
+        .filter(([, items]) => items.length >= 2)
+        .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, 12)
+        .map(([cat, items]) => ({ category: cat, items }));
+    }
+
     res.json({
       store,
       categories: categories.filter(Boolean).sort(),
@@ -195,7 +219,14 @@ const getPublicCatalog = async (req, res) => {
       page: pageNum,
       totalPages: Math.max(1, Math.ceil(totalProducts / limitNum)),
       topDeals,
+      categoryShelves,
       labTests,
+      storeStats: {
+        visitorsCount: Number(visitorCounter?.seq || 1),
+        medicinesCount: totalProducts,
+        ordersServedCount: Number(salesCount || 0) + Number(onlineCount || 0),
+        customersCount: Number(customersCount || 0),
+      },
     });
   } catch (error) {
     res.status(500).json({ message: error.message });

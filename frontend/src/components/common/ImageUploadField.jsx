@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { uploadAPI, resolveMediaUrl } from '../../services/api'
+import { medicineAPI, uploadAPI, resolveMediaUrl } from '../../services/api'
 
 export default function ImageUploadField({
     label,
@@ -9,9 +9,12 @@ export default function ImageUploadField({
     onChange,
     shape = 'square', // 'square' | 'circle'
     compact = false,
+    enableUrlFetch = false,
+    searchQuery = '',
 }) {
     const inputRef = useRef(null)
     const [uploading, setUploading] = useState(false)
+    const [urlInput, setUrlInput] = useState('')
     const [error, setError] = useState('')
 
     const handleFileSelect = async (e) => {
@@ -39,6 +42,24 @@ export default function ImageUploadField({
         } finally {
             setUploading(false)
             e.target.value = ''
+        }
+    }
+
+    const handleUrlFetch = async () => {
+        const target = urlInput.trim()
+        if (!target) return
+        setError('')
+        try {
+            setUploading(true)
+            const { data } = await medicineAPI.fetchImageFromUrl(target)
+            if (onChange && data?.url) {
+                onChange(data.url)
+                setUrlInput('')
+            }
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to fetch image URL')
+        } finally {
+            setUploading(false)
         }
     }
 
@@ -99,7 +120,36 @@ export default function ImageUploadField({
                                 Remove
                             </button>
                         )}
+                        {enableUrlFetch && searchQuery?.trim() && (
+                            <a
+                                href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${searchQuery.trim()} medicine pack`)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2 py-1 rounded-lg text-[11px] font-semibold text-sky-700 hover:bg-sky-50 transition"
+                            >
+                                Find Image ↗
+                            </a>
+                        )}
                     </div>
+                    {enableUrlFetch && (
+                        <div className="flex items-center gap-1 pt-0.5">
+                            <input
+                                type="url"
+                                placeholder="Paste image URL to auto-save..."
+                                value={urlInput}
+                                onChange={(e) => setUrlInput(e.target.value)}
+                                className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 focus:outline-none focus:border-teal-400"
+                            />
+                            <button
+                                type="button"
+                                disabled={uploading || !urlInput.trim()}
+                                onClick={handleUrlFetch}
+                                className="px-2 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold disabled:opacity-50 shrink-0"
+                            >
+                                Fetch
+                            </button>
+                        </div>
+                    )}
                     {hint && <p className="text-[10px] text-slate-400 truncate">{hint}</p>}
                     {error && <p className="text-[10px] font-medium text-rose-600">{error}</p>}
                 </div>

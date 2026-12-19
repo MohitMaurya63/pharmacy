@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const Medicine = require('../models/Medicine');
 const Supplier = require('../models/Supplier');
 const StockAdjustment = require('../models/StockAdjustment');
@@ -983,6 +985,137 @@ const getMedicineSubstitutes = async (req, res) => {
   }
 };
 
+// @desc    Download external medicine image URL and save locally
+// @route   POST /api/medicines/fetch-image
+// @access  Private/Admin
+const fetchMedicineImageFromUrl = async (req, res) => {
+  try {
+    const rawUrl = String(req.body.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ message: 'Image URL is required' });
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ message: 'Invalid image URL' });
+    }
+
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return res.status(400).json({ message: 'Only http/https image URLs are allowed' });
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.')
+    ) {
+      return res.status(400).json({ message: 'Local/private URLs are not allowed' });
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let response;
+    try {
+      response = await fetch(rawUrl, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 PharmacyPOS/1.0' },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!response.ok) {
+      return res.status(400).json({ message: `Failed to fetch image (HTTP ${response.status})` });
+    }
+
+    const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      return res.status(400).json({ message: 'URL did not return a valid image' });
+    }
+
+    const arrayBuf = await response.arrayBuffer();
+    const buf = Buffer.from(arrayBuf);
+    if (buf.length > 3 * 1024 * 1024) {
+      return res.status(400).json({ message: 'Image size exceeds 3 MB limit' });
+    }
+
+    let ext = '.jpg';
+    if (contentType.includes('png')) ext = '.png';
+    else if (contentType.includes('webp')) ext = '.webp';
+
+    const dir = path.join(__dirname, '..', 'uploads', 'medicines');
+    fs.mkdirSync(dir, { recursive: true });
+    const filename = `med-${Date.now()}-${Math.round(Math.random() * 1e5)}${ext}`;
+    fs.writeFileSync(path.join(dir, filename), buf);
+
+    res.status(201).json({ url: `/uploads/medicines/${filename}` });
+  } catch (error) {
+    res.status(500).json({ message: error.name === 'AbortError' ? 'Image download timed out' : error.message });
+  }
+};
+
+// @desc    Bulk update medicine imageUrl by medicine name (CSV/JSON)
+// @route   POST /api/medicines/bulk-images
+// @access  Private/Admin
+const bulkUpdateMedicineImages = async (req, res) => {
+  try {
+    const rows = Array.isArray(req.body.rows) ? req.body.rows : [];
+    if (rows.length === 0) {
+      return res.status(400).json({ message: 'No image rows provided' });
+    }
+
+    let updated = 0;
+    const notFound = [];
+    const allMeds = await Medicine.find({ itemType: { $ne: 'service' } }).select('name imageUrl');
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const byExact = new Map();
+    const byNorm = new Map();
+    for (const m of allMeds) {
+      byExact.set(String(m.name || '').trim().toLowerCase(), m);
+      const n = norm(m.name);
+      if (n && !byNorm.has(n)) byNorm.set(n, m);
+    }
+
+    for (const row of rows.slice(0, 500)) {
+      const name = String(row.name || '').trim();
+      const imageUrl = String(row.imageUrl || '').trim();
+      if (!name || !imageUrl) continue;
+      if (/^(medicine\s*name|name)$/i.test(name)) continue;
+      if (/google\.com\/search|bing\.com\/images\/search/i.test(imageUrl)) {
+        notFound.push(`${name} (use direct image URL, not search page)`);
+        continue;
+      }
+
+      const lower = name.toLowerCase();
+      const n = norm(name);
+      let med = byExact.get(lower) || byNorm.get(n);
+      if (!med && n.length >= 4) {
+        med = allMeds.find((m) => {
+          const mn = norm(m.name);
+          return mn.includes(n) || n.includes(mn);
+        });
+      }
+      if (!med) {
+        notFound.push(name);
+        continue;
+      }
+      med.imageUrl = imageUrl;
+      await med.save();
+      updated++;
+    }
+
+    res.json({ updated, notFound });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getMedicines,
   getMedicineById,
@@ -997,4 +1130,6 @@ module.exports = {
   getStockAdjustments,
   bulkImportMedicines,
   getMedicineSubstitutes,
+  fetchMedicineImageFromUrl,
+  bulkUpdateMedicineImages,
 };
