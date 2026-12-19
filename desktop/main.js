@@ -2,12 +2,31 @@ const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const { fork } = require('child_process');
 
 let mainWindow = null;
 let backendProcess = null;
-const PORT = Number(process.env.PORT || 5000);
-const BASE_URL = `http://127.0.0.1:${PORT}`;
+let PORT = Number(process.env.PORT || 5000);
+let BASE_URL = `http://127.0.0.1:${PORT}`;
+let lastBackendError = '';
+
+const findFreePort = (preferredPort) =>
+  new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', () => {
+      const fallback = net.createServer();
+      fallback.unref();
+      fallback.listen(0, '127.0.0.1', () => {
+        const { port } = fallback.address();
+        fallback.close(() => resolve(port));
+      });
+    });
+    server.listen(preferredPort, '127.0.0.1', () => {
+      server.close(() => resolve(preferredPort));
+    });
+  });
 
 const isPackaged = app.isPackaged;
 const backendDir = isPackaged
@@ -63,6 +82,10 @@ const startEmbeddedBackend = async () => {
     return true;
   }
 
+  PORT = await findFreePort(PORT);
+  BASE_URL = `http://127.0.0.1:${PORT}`;
+  lastBackendError = '';
+
   const serverEntry = path.join(backendDir, 'server.js');
   if (!fs.existsSync(serverEntry)) {
     throw new Error(`Backend server entry not found at ${serverEntry}`);
@@ -97,7 +120,11 @@ const startEmbeddedBackend = async () => {
   });
 
   backendProcess.stdout?.on('data', (d) => console.log(`[Backend] ${String(d).trim()}`));
-  backendProcess.stderr?.on('data', (d) => console.error(`[Backend Error] ${String(d).trim()}`));
+  backendProcess.stderr?.on('data', (d) => {
+    const msg = String(d).trim();
+    lastBackendError = msg;
+    console.error(`[Backend Error] ${msg}`);
+  });
 
   return waitForBackend(40);
 };
@@ -200,6 +227,7 @@ const createWindow = async () => {
     minWidth: 1024,
     minHeight: 680,
     title: 'MedCare Pharmacy ERP',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#f8fafc',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -226,7 +254,7 @@ const createWindow = async () => {
     if (!ready) {
       dialog.showErrorBox(
         'Database Connection Error',
-        'Backend server could not start. Please ensure MongoDB is running and check backend/.env.'
+        `Backend server could not start. Please ensure MongoDB is running and check backend/.env.${lastBackendError ? `\n\nDetails: ${lastBackendError}` : ''}`
       );
       return;
     }
