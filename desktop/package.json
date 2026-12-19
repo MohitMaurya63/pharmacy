@@ -7,9 +7,8 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "build:ui": "npm --prefix ../frontend run build",
-    "pack": "npm run build:ui && electron-builder --dir",
-    "dist": "npm run build:ui && electron-builder --win"
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -26,26 +25,6 @@
       "preload.js",
       "assets/**",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "../backend",
-        "to": "backend",
-        "filter": [
-          "**/*",
-          "!uploads/**",
-          "!tests/**",
-          "!.env",
-          "!node_modules/nodemon/**"
-        ]
-      },
-      {
-        "from": "../frontend/dist",
-        "to": "frontend/dist",
-        "filter": [
-          "**/*"
-        ]
-      }
     ],
     "win": {
       "icon": "assets/icon.png",
