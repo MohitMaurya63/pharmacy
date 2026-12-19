@@ -1,8 +1,9 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { formatCurrency } from '../../utils/format'
 import { exportToCSV } from '../../utils/csvExport'
 import { expenseAPI } from '../../services/api'
 import Modal from '../common/Modal'
+import Pagination from '../common/Pagination'
 import { ReportKpiCard } from './ReportCharts'
 import { DatePresetBar } from './ExtraReportTabs'
 
@@ -31,6 +32,12 @@ export default function ExpensesTab({
     const [saving, setSaving] = useState(false)
     const [categoryFilter, setCategoryFilter] = useState('')
     const [search, setSearch] = useState('')
+    const [page, setPage] = useState(1)
+    const [limit, setLimit] = useState(25)
+
+    useEffect(() => {
+        setPage(1)
+    }, [search, categoryFilter, startDate, endDate])
     const [form, setForm] = useState({
         title: '',
         category: 'Rent',
@@ -228,7 +235,7 @@ export default function ExpensesTab({
                                     </td>
                                 </tr>
                             ) : (
-                                filtered.map((exp) => (
+                                filtered.slice((page - 1) * limit, page * limit).map((exp) => (
                                     <tr key={exp._id} className="table-row border-b border-slate-100 last:border-b-0">
                                         <td className="py-2 px-2.5 font-mono text-slate-600 whitespace-nowrap">
                                             {exp.expenseDate ? new Date(exp.expenseDate).toLocaleDateString() : '-'}
@@ -259,6 +266,19 @@ export default function ExpensesTab({
                         </tbody>
                     </table>
                 </div>
+                {filtered.length > 0 && (
+                    <Pagination
+                        page={page}
+                        totalPages={Math.max(1, Math.ceil(filtered.length / limit))}
+                        total={filtered.length}
+                        limit={limit}
+                        onPageChange={setPage}
+                        onLimitChange={(nextLimit) => {
+                            setLimit(nextLimit)
+                            setPage(1)
+                        }}
+                    />
+                )}
             </div>
 
             <Modal

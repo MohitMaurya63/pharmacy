@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { formatCurrency } from '../../utils/format'
 import { exportToCSV } from '../../utils/csvExport'
+import Pagination from '../common/Pagination'
 import { ReportKpiCard } from './ReportCharts'
 import { DatePresetBar } from './ExtraReportTabs'
 
@@ -15,6 +16,12 @@ export default function DoctorsTab({
 }) {
     const [search, setSearch] = useState('')
     const [commissionPct, setCommissionPct] = useState('0')
+    const [page, setPage] = useState(1)
+    const [limit, setLimit] = useState(25)
+
+    useEffect(() => {
+        setPage(1)
+    }, [search, startDate, endDate])
 
     const summary = data?.summary || {
         totalDoctors: 0,
@@ -160,7 +167,7 @@ export default function DoctorsTab({
                                     </td>
                                 </tr>
                             ) : (
-                                filtered.map((doc) => (
+                                filtered.slice((page - 1) * limit, page * limit).map((doc) => (
                                     <tr key={doc.doctorName} className="table-row border-b border-slate-100 last:border-b-0">
                                         <td className="py-2 px-2.5 font-semibold text-slate-800">{doc.doctorName}</td>
                                         <td className="py-2 px-2.5 text-right font-mono">{doc.billsCount}</td>
@@ -183,6 +190,19 @@ export default function DoctorsTab({
                         </tbody>
                     </table>
                 </div>
+                {filtered.length > 0 && (
+                    <Pagination
+                        page={page}
+                        totalPages={Math.max(1, Math.ceil(filtered.length / limit))}
+                        total={filtered.length}
+                        limit={limit}
+                        onPageChange={setPage}
+                        onLimitChange={(nextLimit) => {
+                            setLimit(nextLimit)
+                            setPage(1)
+                        }}
+                    />
+                )}
             </div>
         </div>
     )
