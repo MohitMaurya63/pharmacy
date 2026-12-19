@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react'
 import { reportAPI } from '../../services/api'
 import { formatCurrency } from '../../utils/format'
+import Pagination from '../common/Pagination'
 
 export default function BatchLedgerTab({ mode = 'batches', currency = 'INR' }) {
     const [search, setSearch] = useState('')
     const [statusFilter, setStatusFilter] = useState('all')
     const [movementType, setMovementType] = useState('')
+    const [page, setPage] = useState(1)
+    const [limit, setLimit] = useState(25)
     const [loading, setLoading] = useState(true)
     const [batchData, setBatchData] = useState(null)
     const [movements, setMovements] = useState([])
+
+    useEffect(() => {
+        setPage(1)
+    }, [mode, search, statusFilter, movementType])
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -98,7 +105,7 @@ export default function BatchLedgerTab({ mode = 'batches', currency = 'INR' }) {
                             ) : batches.length === 0 ? (
                                 <tr><td colSpan={7} className="py-6 text-center text-slate-400">No batches found.</td></tr>
                             ) : (
-                                batches.map((b) => (
+                                batches.slice((page - 1) * limit, page * limit).map((b) => (
                                     <tr key={b._id} className="hover:bg-slate-50/70">
                                         <td className="py-2 px-3 font-semibold text-slate-900">{b.medicineName}</td>
                                         <td className="py-2 px-3 font-mono text-teal-800">{b.batchNumber}</td>
@@ -132,6 +139,21 @@ export default function BatchLedgerTab({ mode = 'batches', currency = 'INR' }) {
                             )}
                         </tbody>
                     </table>
+                    {!loading && batches.length > 0 && (
+                        <div className="px-3 pb-3">
+                            <Pagination
+                                page={page}
+                                totalPages={Math.max(1, Math.ceil(batches.length / limit))}
+                                total={batches.length}
+                                limit={limit}
+                                onPageChange={setPage}
+                                onLimitChange={(nextLimit) => {
+                                    setLimit(nextLimit)
+                                    setPage(1)
+                                }}
+                            />
+                        </div>
+                    )}
                 </div>
             </div>
         )
@@ -180,7 +202,7 @@ export default function BatchLedgerTab({ mode = 'batches', currency = 'INR' }) {
                         ) : movements.length === 0 ? (
                             <tr><td colSpan={7} className="py-6 text-center text-slate-400">No stock movements recorded yet.</td></tr>
                         ) : (
-                            movements.map((m) => (
+                            movements.slice((page - 1) * limit, page * limit).map((m) => (
                                 <tr key={m._id} className="hover:bg-slate-50/70">
                                     <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
                                         {new Date(m.movementDate).toLocaleString()}
@@ -210,6 +232,21 @@ export default function BatchLedgerTab({ mode = 'batches', currency = 'INR' }) {
                         )}
                     </tbody>
                 </table>
+                {!loading && movements.length > 0 && (
+                    <div className="px-3 pb-3">
+                        <Pagination
+                            page={page}
+                            totalPages={Math.max(1, Math.ceil(movements.length / limit))}
+                            total={movements.length}
+                            limit={limit}
+                            onPageChange={setPage}
+                            onLimitChange={(nextLimit) => {
+                                setLimit(nextLimit)
+                                setPage(1)
+                            }}
+                        />
+                    </div>
+                )}
             </div>
         </div>
     )
