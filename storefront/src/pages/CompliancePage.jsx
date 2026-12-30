@@ -10,7 +10,7 @@ import { UploadRxModal, TrackOrderModal, WishlistDrawer } from '../components/St
 import { formatCurrency } from '../utils/format'
 
 export default function CompliancePage() {
-    const { cart, addItem, wishlist, toggleWishlist, clearCart, showToast } = useStoreAuth()
+    const { cart, addItem, updateQty, wishlist, toggleWishlist, clearCart, showToast } = useStoreAuth()
     const [store, setStore] = useState(null)
     const [stockLastUpdated, setStockLastUpdated] = useState('')
     const [products, setProducts] = useState([])
@@ -257,11 +257,16 @@ export default function CompliancePage() {
                 onClose={() => setCartOpen(false)}
                 cart={cart}
                 store={store}
-                onUpdateQty={() => {}}
+                onUpdateQty={updateQty}
                 onClearCart={clearCart}
                 onOrderSuccess={(ord) => showToast(`Order ${ord.orderNumber} placed!`)}
             />
-            <UploadRxModal open={rxOpen} onClose={() => setRxOpen(false)} store={store} onSuccess={() => {}} />
+            <UploadRxModal
+                open={rxOpen}
+                onClose={() => setRxOpen(false)}
+                store={store}
+                onSuccess={(ord) => showToast(`Prescription order ${ord?.orderNumber || ''} submitted!`)}
+            />
             <TrackOrderModal open={trackOpen} onClose={() => setTrackOpen(false)} currency={currency} />
             <WishlistDrawer
                 open={wishlistOpen}
