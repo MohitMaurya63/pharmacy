@@ -7,6 +7,7 @@ import CartDrawer from '../components/CartDrawer'
 import { UploadRxModal, TrackOrderModal, WishlistDrawer } from '../components/StoreModals'
 import StoreHeader, { MobileBottomNav } from '../components/StoreHeader'
 import StoreFooter from '../components/StoreFooter'
+import ComplianceCard from '../components/ComplianceCard'
 import AppDownloadBanner from '../components/AppDownloadBanner'
 import {
     CartIcon,
@@ -426,6 +427,8 @@ export default function StorefrontHome() {
     const [openFaq, setOpenFaq] = useState(0)
     const [loading, setLoading] = useState(true)
     const [slowLoading, setSlowLoading] = useState(false)
+    const [stockLastUpdated, setStockLastUpdated] = useState('')
+    const [viewMode, setViewMode] = useState('grid')
     const [reorderItems, setReorderItems] = useState([])
     const [cartOpen, setCartOpen] = useState(false)
     const [rxOpen, setRxOpen] = useState(false)
@@ -547,6 +550,7 @@ export default function StorefrontHome() {
             }
             const { data } = await storefrontAPI.getCatalog(params)
             setStore(data?.store || null)
+            setStockLastUpdated(data?.stockLastUpdated || '')
             if (data?.storeStats) setStoreStats(data.storeStats)
             if (data?.store?.pharmacyName) {
                 document.title = `${data.store.pharmacyName} — Online Pharmacy`
@@ -1094,12 +1098,27 @@ export default function StorefrontHome() {
 
                 {/* 5b. Paginated Medicine Catalog (Controlled Count per Page) */}
                 <section id="catalog-section" className="space-y-3">
+                    {isDefaultHome && store && (
+                        <ComplianceCard store={store} stockLastUpdated={stockLastUpdated} compact />
+                    )}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5">
                         <div className="flex items-center gap-2 flex-wrap">
                             <h2 className="text-sm sm:text-base font-bold text-slate-900">
                                 {activeCategory ? activeCategory : search ? `Results for "${search}"` : 'All Medicines & Healthcare'}
                             </h2>
                             <span className="pill bg-teal-50 text-teal-700">{totalProducts} items</span>
+                            {stockLastUpdated && (
+                                <span className="pill bg-slate-100 text-slate-600 text-[10.5px] font-medium">
+                                    Stock Last Updated:{' '}
+                                    {new Date(stockLastUpdated).toLocaleString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                    })}
+                                </span>
+                            )}
                             {(search || activeCategory || filterMode !== 'all') && (
                                 <button
                                     type="button"
@@ -1136,6 +1155,31 @@ export default function StorefrontHome() {
                                         {f.label}
                                     </button>
                                 ))}
+                            </div>
+
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('grid')}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap ${
+                                        viewMode === 'grid'
+                                            ? 'bg-white text-teal-700 shadow-xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    Grid View
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('list')}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap ${
+                                        viewMode === 'list'
+                                            ? 'bg-white text-teal-700 shadow-xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    FSDA Stock List
+                                </button>
                             </div>
 
                             <div ref={sortRef} className="relative w-full sm:w-44 shrink-0">
@@ -1235,22 +1279,132 @@ export default function StorefrontHome() {
                         </div>
                     ) : (
                         <>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                                {products.map((med) => (
-                                    <MedicineCard
-                                        key={med._id}
-                                        med={med}
-                                        inCart={cart.find((c) => c._id === med._id)}
-                                        saved={isWishlisted(med._id)}
-                                        currency={currency}
-                                        storePhone={store?.phone}
-                                        pharmacyName={store?.pharmacyName}
-                                        onToggleWishlist={toggleWishlist}
-                                        onAdd={addItem}
-                                        onUpdateQty={updateQty}
-                                    />
-                                ))}
-                            </div>
+                            {viewMode === 'list' ? (
+                                <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+                                    {/* Mobile Stock List Cards */}
+                                    <div className="md:hidden divide-y divide-slate-100">
+                                        {products.map((med) => {
+                                            const inStock = Number(med.quantity || 0) > 0
+                                            const inCart = cart.find((c) => c._id === med._id)
+                                            return (
+                                                <div key={med._id} className="p-3 space-y-1.5">
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div className="min-w-0">
+                                                            <Link to={`/product/${med._id}`} className="text-xs font-bold text-slate-900 hover:text-teal-700">
+                                                                {med.name}
+                                                            </Link>
+                                                            {med.genericSalt && (
+                                                                <p className="text-[11px] text-slate-500 truncate">{med.genericSalt}</p>
+                                                            )}
+                                                        </div>
+                                                        <span
+                                                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                                                inStock
+                                                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                                            }`}
+                                                        >
+                                                            {inStock ? `In Stock (${med.quantity})` : 'Out of Stock'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                                                        <span className="truncate">{med.packType || 'Pack'} • {med.manufacturer || 'Standard'}</span>
+                                                        <div className="flex items-center gap-2 shrink-0">
+                                                            <span className="font-mono font-bold text-teal-700">
+                                                                MRP {formatCurrency(med.mrp || med.price, currency)}
+                                                            </span>
+                                                            {inStock && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => addItem({ ...med, quantityMax: med.quantity }, 1)}
+                                                                    className="px-2 py-0.5 rounded-md bg-teal-600 text-white text-[10px] font-bold"
+                                                                >
+                                                                    {inCart ? `In Cart (${inCart.quantity})` : '+ Add'}
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+                                    {/* Desktop FSDA Stock Table */}
+                                    <div className="hidden md:block overflow-x-auto">
+                                        <table className="w-full text-xs text-left">
+                                            <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase text-slate-500">
+                                                <tr>
+                                                    <th className="py-2.5 px-3">Medicine Name</th>
+                                                    <th className="py-2.5 px-3">Generic Salt / Composition</th>
+                                                    <th className="py-2.5 px-3">Pack &amp; Manufacturer</th>
+                                                    <th className="py-2.5 px-3 text-center">Available Status / Qty</th>
+                                                    <th className="py-2.5 px-3 text-right">MRP</th>
+                                                    <th className="py-2.5 px-3 text-right">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {products.map((med) => {
+                                                    const inStock = Number(med.quantity || 0) > 0
+                                                    const inCart = cart.find((c) => c._id === med._id)
+                                                    return (
+                                                        <tr key={med._id} className="hover:bg-slate-50/70">
+                                                            <td className="py-2 px-3 font-semibold text-slate-900">
+                                                                <Link to={`/product/${med._id}`} className="hover:text-teal-700">
+                                                                    {med.name}
+                                                                </Link>
+                                                            </td>
+                                                            <td className="py-2 px-3 text-slate-600 max-w-[220px] truncate">{med.genericSalt || '-'}</td>
+                                                            <td className="py-2 px-3 text-slate-500">
+                                                                {med.packType || 'Pack'} • {med.manufacturer || '-'}
+                                                            </td>
+                                                            <td className="py-2 px-3 text-center">
+                                                                <span
+                                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                                        inStock
+                                                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                                                    }`}
+                                                                >
+                                                                    {inStock ? `In Stock (${med.quantity})` : 'Out of Stock'}
+                                                                </span>
+                                                            </td>
+                                                            <td className="py-2 px-3 text-right font-mono font-semibold text-slate-800">
+                                                                {formatCurrency(med.mrp || med.price, currency)}
+                                                            </td>
+                                                            <td className="py-2 px-3 text-right">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={!inStock}
+                                                                    onClick={() => addItem({ ...med, quantityMax: med.quantity }, 1)}
+                                                                    className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-semibold transition"
+                                                                >
+                                                                    {inCart ? `In Cart (${inCart.quantity})` : inStock ? '+ Add' : 'Unavailable'}
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    )
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                                    {products.map((med) => (
+                                        <MedicineCard
+                                            key={med._id}
+                                            med={med}
+                                            inCart={cart.find((c) => c._id === med._id)}
+                                            saved={isWishlisted(med._id)}
+                                            currency={currency}
+                                            storePhone={store?.phone}
+                                            pharmacyName={store?.pharmacyName}
+                                            onToggleWishlist={toggleWishlist}
+                                            onAdd={addItem}
+                                            onUpdateQty={updateQty}
+                                        />
+                                    ))}
+                                </div>
+                            )}
 
                             {totalPages > 1 && (
                                 <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] sm:text-xs">

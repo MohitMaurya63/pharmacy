@@ -6,6 +6,7 @@ import WhatsAppFloat from './components/WhatsAppFloat'
 import StorefrontHome from './pages/StorefrontHome'
 import ProductDetail from './pages/ProductDetail'
 import CustomerAccount from './pages/CustomerAccount'
+import CompliancePage from './pages/CompliancePage'
 import ErrorBoundary from './components/ErrorBoundary'
 
 function ScrollToTop() {
@@ -60,6 +61,8 @@ export default function App() {
                     <Route path="/login" element={<Navigate to="/" replace />} />
                     <Route path="/register" element={<Navigate to="/" replace />} />
                     <Route path="/account" element={<CustomerAccount />} />
+                    <Route path="/compliance" element={<CompliancePage />} />
+                    <Route path="/stock" element={<CompliancePage />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
             </Router>

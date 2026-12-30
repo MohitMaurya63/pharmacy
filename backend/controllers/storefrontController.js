@@ -68,6 +68,13 @@ const getStoreInfo = async () => {
       gstMode: settings.gstMode || 'exclusive',
       gstin: settings.gstin || '',
       drugLicenseNumber: settings.drugLicenseNumber || '',
+      licenseHolderName: settings.licenseHolderName || '',
+      retailLicenseNumbers: settings.retailLicenseNumbers || '',
+      wholesaleLicenseNumbers: settings.wholesaleLicenseNumbers || '',
+      competentPersonName: settings.competentPersonName || '',
+      pharmacistName: settings.pharmacistName || '',
+      pharmacistRegNo: settings.pharmacistRegNo || '',
+      pharmacistPhotoUrl: settings.pharmacistPhotoUrl || '',
       businessHours: settings.businessHours || { opening: '09:00', closing: '21:00' },
       onlineStoreEnabled: Boolean(settings.onlineStoreEnabled),
       labTestsEnabled: Boolean(settings.labTestsEnabled),
@@ -144,7 +151,7 @@ const getPublicCatalog = async (req, res) => {
     if (sortBy === 'price_asc') sortObj = { price: 1, name: 1 };
     else if (sortBy === 'price_desc') sortObj = { price: -1, name: 1 };
 
-    const [allMatching, categories, labTests, discountCandidates, visitorCounter, salesCount, onlineCount, customersCount] = await Promise.all([
+    const [allMatching, categories, labTests, discountCandidates, visitorCounter, salesCount, onlineCount, customersCount, latestMedicineDoc] = await Promise.all([
       Medicine.find(filter)
         .select(PUBLIC_MEDICINE_FIELDS)
         .sort(sortBy === 'discount' ? { name: 1 } : sortObj)
@@ -171,6 +178,7 @@ const getPublicCatalog = async (req, res) => {
       Sale.countDocuments(),
       OnlineOrder.countDocuments(),
       Customer.countDocuments(),
+      Medicine.findOne({ itemType: { $ne: 'service' } }).sort({ updatedAt: -1 }).select('updatedAt').lean(),
     ]);
 
     if (sortBy === 'discount') {
@@ -213,6 +221,7 @@ const getPublicCatalog = async (req, res) => {
 
     res.json({
       store,
+      stockLastUpdated: latestMedicineDoc?.updatedAt || new Date().toISOString(),
       categories: categories.filter(Boolean).sort(),
       products,
       totalProducts,

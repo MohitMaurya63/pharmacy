@@ -28,6 +28,41 @@ const settingsSchema = new mongoose.Schema(
             default: '',
             trim: true,
         },
+        licenseHolderName: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        retailLicenseNumbers: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        wholesaleLicenseNumbers: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        competentPersonName: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        pharmacistName: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        pharmacistRegNo: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        pharmacistPhotoUrl: {
+            type: String,
+            default: '',
+            trim: true,
+        },
         logoUrl: {
             type: String,
             default: '',

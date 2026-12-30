@@ -17,6 +17,13 @@ function Settings() {
         email: '',
         gstin: '',
         drugLicenseNumber: '',
+        licenseHolderName: '',
+        retailLicenseNumbers: '',
+        wholesaleLicenseNumbers: '',
+        competentPersonName: '',
+        pharmacistName: '',
+        pharmacistRegNo: '',
+        pharmacistPhotoUrl: '',
         logoUrl: '',
         signatureUrl: '',
         stampUrl: '',
@@ -69,6 +76,13 @@ function Settings() {
                 email: data.email || '',
                 gstin: data.gstin || '',
                 drugLicenseNumber: data.drugLicenseNumber || '',
+                licenseHolderName: data.licenseHolderName || '',
+                retailLicenseNumbers: data.retailLicenseNumbers || '',
+                wholesaleLicenseNumbers: data.wholesaleLicenseNumbers || '',
+                competentPersonName: data.competentPersonName || '',
+                pharmacistName: data.pharmacistName || '',
+                pharmacistRegNo: data.pharmacistRegNo || '',
+                pharmacistPhotoUrl: data.pharmacistPhotoUrl || '',
                 logoUrl: data.logoUrl || '',
                 signatureUrl: data.signatureUrl || '',
                 stampUrl: data.stampUrl || '',
@@ -352,6 +366,99 @@ function Settings() {
                                 onChange={handleChange}
                                 className="input-field"
                                 placeholder="https://yourpharmacy.com"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h2 className="section-title text-base sm:text-lg text-slate-900">
+                                UP FSDA Compliance (Retail &amp; Wholesale)
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                                Publicly displayed on your Storefront &amp; /compliance QR code page for Drug Inspector verification.
+                            </p>
+                        </div>
+                        <span className="pill bg-teal-50 text-teal-700 text-[11px] font-semibold">
+                            Public Storefront &amp; QR Visible
+                        </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label className="field-label mb-1.5">Licence Holder / Proprietor Name</label>
+                            <input
+                                type="text"
+                                name="licenseHolderName"
+                                value={formData.licenseHolderName}
+                                onChange={handleChange}
+                                className="input-field"
+                                placeholder="e.g. Rajesh Kumar Verma"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label mb-1.5">Retail DL Numbers (Form 20 &amp; 21)</label>
+                            <input
+                                type="text"
+                                name="retailLicenseNumbers"
+                                value={formData.retailLicenseNumbers}
+                                onChange={handleChange}
+                                className="input-field font-mono"
+                                placeholder="e.g. UP-LKO-20-123456 / 21-123457"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label mb-1.5">Wholesale DL Numbers (Form 20B &amp; 21B)</label>
+                            <input
+                                type="text"
+                                name="wholesaleLicenseNumbers"
+                                value={formData.wholesaleLicenseNumbers}
+                                onChange={handleChange}
+                                className="input-field font-mono"
+                                placeholder="e.g. UP-LKO-20B-987654 / 21B-987655"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label mb-1.5">Wholesale Competent Person Name</label>
+                            <input
+                                type="text"
+                                name="competentPersonName"
+                                value={formData.competentPersonName}
+                                onChange={handleChange}
+                                className="input-field"
+                                placeholder="e.g. Suresh Chandra Gupta"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label mb-1.5">Registered Pharmacist Name</label>
+                            <input
+                                type="text"
+                                name="pharmacistName"
+                                value={formData.pharmacistName}
+                                onChange={handleChange}
+                                className="input-field"
+                                placeholder="e.g. Amitabh Sharma (B.Pharm)"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label mb-1.5">UPPCI / State Pharmacist Reg. No.</label>
+                            <input
+                                type="text"
+                                name="pharmacistRegNo"
+                                value={formData.pharmacistRegNo}
+                                onChange={handleChange}
+                                className="input-field font-mono"
+                                placeholder="e.g. UPPCI-45892"
+                            />
+                        </div>
+                        <div>
+                            <ImageUploadField
+                                label="Registered Pharmacist Photo"
+                                hint="Passport-size photo shown on public Storefront & /compliance page"
+                                folder="logos"
+                                value={formData.pharmacistPhotoUrl}
+                                onChange={(url) => setFormData((prev) => ({ ...prev, pharmacistPhotoUrl: url }))}
                             />
                         </div>
                     </div>

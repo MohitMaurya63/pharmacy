@@ -75,9 +75,19 @@ export default function StoreFooter({ store, categories = [], onSelectCategory, 
                     <p className="text-xs text-slate-400 leading-relaxed">
                         Your trusted neighborhood pharmacy online. Order authentic prescription medicines, OTC essentials, and diagnostic lab tests with doorstep delivery or counter pickup.
                     </p>
-                    {(store?.drugLicenseNumber || store?.gstin) && (
+                    {(store?.drugLicenseNumber || store?.retailLicenseNumbers || store?.wholesaleLicenseNumbers || store?.licenseHolderName || store?.pharmacistName || store?.competentPersonName || store?.gstin) && (
                         <div className="pt-1 space-y-0.5 text-[10.5px] text-slate-400 font-mono">
+                            {store.licenseHolderName && <p>Licence Holder: {store.licenseHolderName}</p>}
+                            {store.retailLicenseNumbers && <p>Retail DL (20/21): {store.retailLicenseNumbers}</p>}
+                            {store.wholesaleLicenseNumbers && <p>Wholesale DL (20B/21B): {store.wholesaleLicenseNumbers}</p>}
                             {store.drugLicenseNumber && <p>DL No: {store.drugLicenseNumber}</p>}
+                            {store.pharmacistName && (
+                                <p>
+                                    Pharmacist: {store.pharmacistName}
+                                    {store.pharmacistRegNo ? ` (${store.pharmacistRegNo})` : ''}
+                                </p>
+                            )}
+                            {store.competentPersonName && <p>Competent Person: {store.competentPersonName}</p>}
                             {store.gstin && <p>GSTIN: {store.gstin}</p>}
                         </div>
                     )}
@@ -99,6 +109,9 @@ export default function StoreFooter({ store, categories = [], onSelectCategory, 
                             <button type="button" onClick={onOpenTrack} className="hover:text-teal-400 transition text-left">
                                 Track Your Order
                             </button>
+                        </li>
+                        <li>
+                            <Link to="/compliance" className="hover:text-teal-400 transition">FSDA Licence &amp; Live Stock</Link>
                         </li>
                         <li>
                             <Link to="/account" className="hover:text-teal-400 transition">My Account &amp; Orders</Link>
