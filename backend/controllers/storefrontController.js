@@ -247,11 +247,16 @@ const getPublicCatalog = async (req, res) => {
 // @access  Public
 const getPublicProduct = async (req, res) => {
   try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     const [{ store }, product] = await Promise.all([
       getStoreInfo(),
       Medicine.findOne({
         _id: req.params.id,
         itemType: { $ne: 'service' },
+        isExpired: { $ne: true },
+        expiryDate: { $gte: today },
       })
         .select(PUBLIC_MEDICINE_FIELDS)
         .lean(),
@@ -263,9 +268,6 @@ const getPublicProduct = async (req, res) => {
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
 
     const salt = String(product.genericSalt || '').trim();
     const primaryToken = salt ? salt.split(/[+,/(]/)[0].trim() : '';
