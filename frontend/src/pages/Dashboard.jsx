@@ -423,7 +423,7 @@ export default function Dashboard() {
         },
         {
             title: 'Expiry Alerts',
-            value: metrics?.expiringCount || 0,
+            value: (metrics?.expiringCount || 0) + (metrics?.expiredCount || 0),
             badge: (
                 <span className={`badge ${(metrics?.expiredCount || 0) > 0 ? 'badge-danger' : 'badge-warning'}`}>
                     {(metrics?.expiredCount || 0) > 0 ? 'Expired Stock' : 'Expiring Soon'}
@@ -601,28 +601,28 @@ export default function Dashboard() {
                 {isAdmin ? (
                     <Link
                         to="/reports?tab=profit"
-                        className="rounded-xl bg-gradient-to-r from-white to-slate-50/80 border border-slate-200/80 px-3 py-2.5 flex items-center justify-between gap-2.5 hover:border-teal-300 hover:shadow-sm transition"
+                        className="rounded-xl bg-gradient-to-r from-white to-slate-50/80 border border-slate-200/80 px-3 py-2.5 flex flex-col justify-center gap-1 hover:border-teal-300 hover:shadow-sm transition"
                     >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="h-9 w-9 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                                {Icons.revenue}
-                            </span>
-                            <div className="min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="h-8 w-8 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                                    {Icons.revenue}
+                                </span>
                                 <p className="field-label">Monthly Cashflow</p>
-                                <p
-                                    className={`font-mono tabular-nums text-sm sm:text-base font-bold truncate ${(metrics?.monthlyProfit || 0) >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                                        }`}
-                                >
-                                    {formatCurrency(metrics?.monthlyProfit)}
-                                </p>
                             </div>
+                            <span className="text-[10.5px] text-slate-500 text-right shrink-0">
+                                POs:{' '}
+                                <strong className="font-mono text-slate-700">
+                                    {formatCurrency(metrics?.monthlyPurchaseCost)}
+                                </strong>
+                            </span>
                         </div>
-                        <span className="text-[11px] text-slate-500 text-right shrink-0">
-                            POs:{' '}
-                            <strong className="font-mono text-slate-700">
-                                {formatCurrency(metrics?.monthlyPurchaseCost)}
-                            </strong>
-                        </span>
+                        <p
+                            className={`font-mono tabular-nums text-sm sm:text-base font-bold pl-10 ${(metrics?.monthlyProfit || 0) >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                                }`}
+                        >
+                            {formatCurrency(metrics?.monthlyProfit)}
+                        </p>
                     </Link>
                 ) : (
                     <Link
@@ -994,7 +994,9 @@ export default function Dashboard() {
                                     Expiry Risk Radar
                                 </h2>
                                 <p className="text-[11px] text-slate-500 truncate">
-                                    {metrics?.expiringCount || 0} batches • At-risk: {formatCurrency(expiringAtRiskValue)}
+                                    {(metrics?.expiringCount || 0) + (metrics?.expiredCount || 0)} batches
+                                    {(metrics?.expiredCount || 0) > 0 ? ` (${metrics.expiredCount} expired)` : ''} • At-risk:{' '}
+                                    {formatCurrency(expiringAtRiskValue)}
                                 </p>
                             </div>
                         </div>
