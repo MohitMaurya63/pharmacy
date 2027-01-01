@@ -2301,8 +2301,8 @@ export default function Medicines() {
                             </span>
                             <span className="text-[11px] text-slate-500">
                                 {importMode === 'sync'
-                                    ? 'Active: Existing medicines ki quantity, MRP & price update hongi (by Name or Barcode) aur Stock Ledger mein log hongi. Naye duplicate items nahi banenge.'
-                                    : 'Optional: Marg / Tally / Excel se sirf daily closing stock & MRP update karne ke liye isko ON karein (default OFF).'}
+                                    ? 'Active: Updates quantity, MRP, and price of existing medicines (matched by Name or Barcode) and logs changes in Stock Ledger without creating duplicates.'
+                                    : 'Optional: Enable this to update only daily closing stock & MRP from Marg / Tally / Excel (default OFF).'}
                             </span>
                         </span>
                     </label>
