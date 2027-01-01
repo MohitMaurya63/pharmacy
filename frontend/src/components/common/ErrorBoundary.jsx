@@ -12,6 +12,17 @@ export default class ErrorBoundary extends React.Component {
 
     componentDidCatch(error, info) {
         console.error('POS ErrorBoundary caught:', error, info)
+        const msg = String(error?.message || '')
+        if (/Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg)) {
+            try {
+                if (!sessionStorage.getItem('pos_chunk_reload')) {
+                    sessionStorage.setItem('pos_chunk_reload', '1')
+                    window.location.reload()
+                }
+            } catch {
+                window.location.reload()
+            }
+        }
     }
 
     render() {

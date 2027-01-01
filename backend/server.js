@@ -98,10 +98,19 @@ const startServer = async () => {
   // Optional single-server mode: serve built React SPA (Docker / Render / VPS)
   const frontendDist = process.env.FRONTEND_DIST_PATH || path.join(__dirname, '..', 'frontend', 'dist');
   if (process.env.SERVE_FRONTEND === 'true' && fs.existsSync(frontendDist)) {
-    app.use(express.static(frontendDist));
+    app.use(
+      express.static(frontendDist, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
     app.use((req, res, next) => {
       if (req.path.startsWith('/api')) return next();
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       return res.sendFile(path.join(frontendDist, 'index.html'));
     });
   }
