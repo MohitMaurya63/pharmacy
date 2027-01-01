@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import QRCode from 'qrcode'
 import { saleAPI, settingsAPI } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
@@ -60,10 +61,77 @@ function Settings() {
     const [success, setSuccess] = useState('')
     const [syncStatus, setSyncStatus] = useState('')
     const [backingUp, setBackingUp] = useState(false)
+    const [complianceQrUrl, setComplianceQrUrl] = useState(
+        `${(import.meta.env.VITE_STOREFRONT_URL || 'https://pharmacy-beige-one.vercel.app').replace(/\/+$/, '')}/compliance`
+    )
+    const [complianceQrDataUrl, setComplianceQrDataUrl] = useState('')
 
     useEffect(() => {
         fetchSettings()
     }, [])
+
+    useEffect(() => {
+        const target = String(complianceQrUrl || '').trim()
+        if (!target) {
+            setComplianceQrDataUrl('')
+            return
+        }
+        QRCode.toDataURL(target, { width: 280, margin: 2, color: { dark: '#0f172a', light: '#ffffff' } })
+            .then((url) => setComplianceQrDataUrl(url))
+            .catch(() => setComplianceQrDataUrl(''))
+    }, [complianceQrUrl])
+
+    const handlePrintComplianceQr = () => {
+        if (!complianceQrDataUrl) return
+        const esc = (s) =>
+            String(s || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+        const win = window.open('', '_blank', 'width=560,height=740')
+        if (!win) {
+            toast.error('Please allow popups to print the Counter QR Poster')
+            return
+        }
+        win.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Counter Compliance QR - ${esc(formData.pharmacyName || 'Pharmacy')}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 28px; color: #0f172a; text-align: center; }
+    .card { border: 2px solid #0d9488; border-radius: 16px; padding: 24px; max-width: 440px; margin: 0 auto; }
+    .badge { display: inline-block; background: #0d9488; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 999px; letter-spacing: 0.6px; text-transform: uppercase; }
+    h1 { margin: 12px 0 4px; font-size: 20px; }
+    .addr { font-size: 12px; color: #475569; margin: 0 0 14px; }
+    .qr { width: 220px; height: 220px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 8px; }
+    .scan { font-size: 13px; font-weight: 700; color: #0f766e; margin: 12px 0 6px; }
+    .meta { text-align: left; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; font-size: 11px; line-height: 1.6; margin-top: 12px; }
+    .url { font-size: 10px; color: #64748b; word-break: break-all; margin-top: 10px; }
+    @media print { body { padding: 10px; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">UP FSDA Public Compliance &amp; Live Stock</div>
+    <h1>${esc(formData.pharmacyName || 'Licensed Pharmacy')}</h1>
+    <p class="addr">${esc(formData.address || '')}</p>
+    <img class="qr" src="${complianceQrDataUrl}" alt="Compliance QR Code" />
+    <div class="scan">Scan to Verify Licence, Pharmacist &amp; Live Medicine Stock</div>
+    <div class="meta">
+      ${formData.licenseHolderName ? `<div><strong>Licence Holder:</strong> ${esc(formData.licenseHolderName)}</div>` : ''}
+      ${formData.retailLicenseNumbers ? `<div><strong>Retail DL (20/21):</strong> ${esc(formData.retailLicenseNumbers)}</div>` : ''}
+      ${formData.wholesaleLicenseNumbers ? `<div><strong>Wholesale DL (20B/21B):</strong> ${esc(formData.wholesaleLicenseNumbers)}</div>` : ''}
+      ${formData.pharmacistName ? `<div><strong>Registered Pharmacist:</strong> ${esc(formData.pharmacistName)}${formData.pharmacistRegNo ? ` (${esc(formData.pharmacistRegNo)})` : ''}</div>` : ''}
+      ${formData.competentPersonName ? `<div><strong>Competent Person:</strong> ${esc(formData.competentPersonName)}</div>` : ''}
+    </div>
+    <div class="url">${esc(complianceQrUrl)}</div>
+  </div>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script>
+</body>
+</html>`)
+        win.document.close()
+    }
 
     const fetchSettings = async () => {
         try {
@@ -460,6 +528,62 @@ function Settings() {
                                 value={formData.pharmacistPhotoUrl}
                                 onChange={(url) => setFormData((prev) => ({ ...prev, pharmacistPhotoUrl: url }))}
                             />
+                        </div>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 flex flex-col sm:flex-row sm:items-center gap-4">
+                        {complianceQrDataUrl && (
+                            <img
+                                src={complianceQrDataUrl}
+                                alt="Counter Compliance QR Code"
+                                className="h-28 w-28 rounded-xl border border-teal-200 bg-white p-1.5 shrink-0"
+                            />
+                        )}
+                        <div className="flex-1 min-w-0 space-y-2">
+                            <div>
+                                <p className="text-xs font-bold text-slate-900">
+                                    Counter Compliance QR Code (For Store Display)
+                                </p>
+                                <p className="text-[11px] text-slate-600">
+                                    Print and paste this QR code at your counter. Scanning opens your public Licence, Pharmacist &amp; Live Stock page without login.
+                                </p>
+                            </div>
+                            <input
+                                type="url"
+                                value={complianceQrUrl}
+                                onChange={(e) => setComplianceQrUrl(e.target.value)}
+                                className="input-field text-xs font-mono bg-white"
+                                placeholder="https://pharmacy-beige-one.vercel.app/compliance"
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handlePrintComplianceQr}
+                                    disabled={!complianceQrDataUrl}
+                                    className="btn-primary text-xs py-1.5 px-3"
+                                >
+                                    Print Counter QR Poster
+                                </button>
+                                {complianceQrDataUrl && (
+                                    <a
+                                        href={complianceQrDataUrl}
+                                        download="pharmacy-compliance-qr.png"
+                                        className="btn-secondary text-xs py-1.5 px-3"
+                                    >
+                                        Download QR PNG
+                                    </a>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        navigator.clipboard?.writeText(complianceQrUrl)
+                                        toast.success('Compliance QR URL copied!')
+                                    }}
+                                    className="btn-secondary text-xs py-1.5 px-3"
+                                >
+                                    Copy Link
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
