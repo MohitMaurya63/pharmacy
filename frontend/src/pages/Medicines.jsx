@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import * as XLSX from 'xlsx'
 import { useSearchParams } from 'react-router-dom'
 import { medicineAPI, supplierAPI, settingsAPI, resolveMediaUrl } from '../services/api'
 import { formatCurrency } from '../utils/format'
@@ -611,10 +612,24 @@ export default function Medicines() {
         setImportResult(null)
         setImportFileName(file.name)
         try {
-            const text = await file.text()
-            const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
-            if (lines.length < 2) {
-                toast.error('CSV must include a header row and at least one medicine row')
+            let parsedRows = []
+            if (/\.(xlsx|xls)$/i.test(file.name)) {
+                const buf = await file.arrayBuffer()
+                const wb = XLSX.read(buf, { type: 'array' })
+                const firstSheet = wb.SheetNames[0]
+                if (firstSheet) {
+                    const sheetRows = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, raw: false })
+                    parsedRows = sheetRows
+                        .map((row) => (Array.isArray(row) ? row.map((c) => String(c ?? '').trim()) : []))
+                        .filter((row) => row.some((c) => c.length > 0))
+                }
+            } else {
+                const text = await file.text()
+                const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
+                parsedRows = lines.map((line) => parseCSVLine(line))
+            }
+            if (parsedRows.length < 2) {
+                toast.error('File must include a header row and at least one medicine row')
                 setImportRows([])
                 return
             }
@@ -642,9 +657,8 @@ export default function Medicines() {
                 }
                 return v
             }
-            const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''))
-            const mapped = lines.slice(1).map((line) => {
-                const cols = parseCSVLine(line)
+            const headers = parsedRows[0].map((h) => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+            const mapped = parsedRows.slice(1).map((cols) => {
                 const get = (...keys) => {
                     for (const key of keys) {
                         const idx = headers.indexOf(key)
@@ -2282,10 +2296,10 @@ export default function Medicines() {
                     </div>
 
                     <div>
-                        <label className="field-label mb-1.5">Select CSV File</label>
+                        <label className="field-label mb-1.5">Select CSV or Excel (.xlsx / .xls) File</label>
                         <input
                             type="file"
-                            accept=".csv,text/csv"
+                            accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                             onChange={handleImportFileChange}
                             className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100 border border-slate-200 rounded-xl p-1.5"
                         />
