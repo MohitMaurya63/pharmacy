@@ -74,6 +74,7 @@ export default function Medicines() {
     const [importRows, setImportRows] = useState([])
     const [importFileName, setImportFileName] = useState('')
     const [importSupplierId, setImportSupplierId] = useState('')
+    const [importMode, setImportMode] = useState('add')
     const [importing, setImporting] = useState(false)
     const [importResult, setImportResult] = useState(null)
     const [showLabPresets, setShowLabPresets] = useState(false)
@@ -705,10 +706,15 @@ export default function Medicines() {
             const { data } = await medicineAPI.bulkImport({
                 items: importRows,
                 defaultSupplierId: importSupplierId,
+                mode: importMode,
             })
             setImportResult(data)
             if (data.importedCount > 0) {
-                toast.success(`Imported ${data.importedCount} medicines`)
+                toast.success(
+                    importMode === 'sync'
+                        ? `Synced stock for ${data.importedCount} medicines`
+                        : `Imported ${data.importedCount} medicines`
+                )
                 fetchMedicines()
                 fetchCategories()
             } else {
@@ -2279,21 +2285,45 @@ export default function Medicines() {
                         </button>
                     </div>
 
-                    <div>
-                        <label className="field-label mb-1.5">Default Supplier (used if CSV Supplier is blank)</label>
-                        <select
-                            value={importSupplierId}
-                            onChange={(e) => setImportSupplierId(e.target.value)}
-                            className="input-field"
-                        >
-                            <option value="">-- Match Supplier Name from CSV --</option>
-                            {suppliers.map((s) => (
-                                <option key={s._id} value={s._id}>
-                                    {s.supplierName}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                    <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer hover:border-teal-300 transition">
+                        <input
+                            type="checkbox"
+                            checked={importMode === 'sync'}
+                            onChange={(e) => {
+                                setImportMode(e.target.checked ? 'sync' : 'add')
+                                setImportResult(null)
+                            }}
+                            className="mt-0.5 accent-teal-600"
+                        />
+                        <span className="text-xs">
+                            <span className="font-bold text-slate-800 block">
+                                Quick Stock Sync Mode (Update Existing Qty &amp; MRP Only)
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                                {importMode === 'sync'
+                                    ? 'Active: Existing medicines ki quantity, MRP & price update hongi (by Name or Barcode) aur Stock Ledger mein log hongi. Naye duplicate items nahi banenge.'
+                                    : 'Optional: Marg / Tally / Excel se sirf daily closing stock & MRP update karne ke liye isko ON karein (default OFF).'}
+                            </span>
+                        </span>
+                    </label>
+
+                    {importMode !== 'sync' && (
+                        <div>
+                            <label className="field-label mb-1.5">Default Supplier (used if CSV Supplier is blank)</label>
+                            <select
+                                value={importSupplierId}
+                                onChange={(e) => setImportSupplierId(e.target.value)}
+                                className="input-field"
+                            >
+                                <option value="">-- Match Supplier Name from CSV --</option>
+                                {suppliers.map((s) => (
+                                    <option key={s._id} value={s._id}>
+                                        {s.supplierName}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
 
                     <div>
                         <label className="field-label mb-1.5">Select CSV or Excel (.xlsx / .xls) File</label>

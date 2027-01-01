@@ -759,12 +759,81 @@ const bulkImportMedicines = async (req, res) => {
   try {
     const rows = Array.isArray(req.body?.items) ? req.body.items : [];
     const defaultSupplierId = req.body?.defaultSupplierId || '';
+    const mode = req.body?.mode === 'sync' ? 'sync' : 'add';
 
     if (rows.length === 0) {
       return res.status(400).json({ message: 'Please provide at least one medicine row to import' });
     }
     if (rows.length > 500) {
       return res.status(400).json({ message: 'Maximum 500 medicines can be imported per batch' });
+    }
+
+    if (mode === 'sync') {
+      const existingMeds = await Medicine.find({ itemType: { $ne: 'service' } });
+      const byName = new Map();
+      const byBarcode = new Map();
+      for (const m of existingMeds) {
+        const key = String(m.name || '').trim().toLowerCase();
+        if (key && !byName.has(key)) byName.set(key, m);
+        if (m.barcode) byBarcode.set(String(m.barcode).trim(), m);
+      }
+
+      let updatedCount = 0;
+      const syncErrors = [];
+
+      for (let idx = 0; idx < rows.length; idx++) {
+        const raw = rows[idx];
+        const rowNum = idx + 1;
+        const name = String(raw.name || '').trim();
+        const barcode = String(raw.barcode || '').trim();
+        if (!name && !barcode) {
+          syncErrors.push({ row: rowNum, name: '(unnamed)', message: 'Medicine Name or Barcode is required' });
+          continue;
+        }
+        const med = (barcode && byBarcode.get(barcode)) || byName.get(name.toLowerCase());
+        if (!med) {
+          syncErrors.push({ row: rowNum, name: name || barcode, message: 'Medicine not found in inventory' });
+          continue;
+        }
+
+        const nextQty = raw.quantity !== undefined && raw.quantity !== '' ? Number(raw.quantity) : med.quantity;
+        if (Number.isNaN(nextQty) || nextQty < 0) {
+          syncErrors.push({ row: rowNum, name: med.name, message: 'Quantity must be 0 or greater' });
+          continue;
+        }
+
+        const prevQty = Number(med.quantity || 0);
+        const delta = nextQty - prevQty;
+        med.quantity = nextQty;
+
+        const nextMrp = raw.mrp !== undefined && raw.mrp !== '' ? Number(raw.mrp) : NaN;
+        if (!Number.isNaN(nextMrp) && nextMrp > 0) med.mrp = nextMrp;
+
+        const nextPrice = raw.price !== undefined && raw.price !== '' ? Number(raw.price) : NaN;
+        if (!Number.isNaN(nextPrice) && nextPrice > 0) med.price = nextPrice;
+
+        await med.save();
+        updatedCount++;
+
+        if (delta !== 0) {
+          await StockAdjustment.create({
+            medicineId: med._id,
+            previousQty: prevQty,
+            newQty: nextQty,
+            quantityChange: delta,
+            reason: 'correction',
+            notes: 'Bulk Stock Quick Sync',
+            adjustedBy: req.user._id,
+          });
+        }
+      }
+
+      return res.json({
+        mode: 'sync',
+        importedCount: updatedCount,
+        skippedCount: syncErrors.length,
+        errors: syncErrors,
+      });
     }
 
     const [suppliers, settings, existingMedicines] = await Promise.all([
